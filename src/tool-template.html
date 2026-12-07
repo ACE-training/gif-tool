@@ -1,0 +1,2402 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 不允許任何對外連線：檔案只在本機瀏覽器處理 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:">
+<title>GIF 播放次數轉換</title>
+<style>
+:root {
+  --bg: #f7f4f2; --surface: #ffffff; --surface-2: #f2ede9; --text: #211c19; --muted: #6d635d;
+  --border: #e4dcd6; --accent: #bf4f2e; --accent-hover: #a8431f; --accent-soft: #fbe9e2; --on-accent: #ffffff;
+  --ok: #2e7d4f; --ok-soft: #e3f2e8; --warn: #8f5400; --warn-soft: #fdf0d9; --err: #b42318; --err-soft: #fde7e5;
+  --check-a: #ffffff; --check-b: #ece6e2; --radius: 12px;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161311; --surface: #201c19; --surface-2: #2a2421; --text: #f2ece8; --muted: #a99e97;
+    --border: #3a322d; --accent: #e27552; --accent-hover: #ec8a6a; --accent-soft: #3a241c; --on-accent: #1a0f0b;
+    --ok: #6cc28f; --ok-soft: #1d3226; --warn: #e7b25a; --warn-soft: #3a2c14; --err: #f08a80; --err-soft: #3d1e1b;
+    --check-a: #2a2421; --check-b: #221d1a; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.6 "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+header.top { padding: 32px 0 4px; }
+h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .02em; }
+.lead { margin: 0; color: var(--muted); }
+.local { display: inline-flex; gap: 6px; align-items: center; margin: 12px 0 0; padding: 4px 12px;
+  border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 13px; }
+.frame-warn { margin: 16px 0 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--err);
+  background: var(--err-soft); color: var(--err); font-size: 14px; line-height: 1.7; }
+.frame-warn b { display: block; font-size: 15px; margin-bottom: 2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow); margin-top: 20px; }
+h2 { font-size: 16px; margin: 0 0 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 22px; }
+.grid .wide { grid-column: span 2; }
+@media (max-width: 520px) { .grid .wide { grid-column: auto; } }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend, .lbl { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { position: relative; }
+.seg label input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg input[type="color"] { width: 44px; height: 35px; padding: 2px 3px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); cursor: pointer; }
+.seg span { display: inline-block; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); font-size: 14px; cursor: pointer; user-select: none; }
+.seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg input:disabled, .seg input:disabled + span { cursor: not-allowed; }
+.seg input:disabled + span { opacity: .45; }
+select { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; }
+.hint { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.check { display: flex; align-items: center; gap: 8px; align-self: end; padding-bottom: 6px; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.note { margin: 16px 0 0; padding: 10px 12px; font-size: 13px; color: var(--muted);
+  background: var(--surface-2); border-radius: 8px; }
+.drop { margin-top: 20px; border: 2px dashed var(--border); border-radius: var(--radius); padding: 30px 16px;
+  text-align: center; background: var(--surface); transition: border-color .15s, background .15s; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop svg { color: var(--accent); }
+.drop p { margin: 4px 0; }
+.muted { color: var(--muted); font-size: 13px; }
+.btns { display: flex; gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+button, .btn { font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); cursor: pointer; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 6px; line-height: 1.4; }
+button:hover:not(:disabled), .btn:hover { border-color: var(--muted); }
+button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.ghost { background: transparent; }
+.btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+.toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 16px;
+  align-items: center; justify-content: space-between; padding: 12px 0; margin-top: 8px; background: var(--bg); }
+.status { font-size: 14px; }
+.notice { margin: 0 0 10px; font-size: 13px; color: var(--warn); }
+.notice.ok { color: var(--ok); }
+.notice.err { color: var(--err); }
+.notice:empty { display: none; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px; box-shadow: var(--shadow); }
+.item-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: var(--surface-2); color: var(--muted);
+  border: 1px solid var(--border); flex: none; }
+.badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; flex: none; background: var(--surface-2); color: var(--muted); }
+.badge.done { background: var(--ok-soft); color: var(--ok); }
+.badge.working { background: var(--accent-soft); color: var(--accent); }
+.badge.stale, .badge.skipped { background: var(--warn-soft); color: var(--warn); }
+.badge.error { background: var(--err-soft); color: var(--err); }
+.icon { padding: 2px 8px; font-size: 20px; line-height: 1; background: transparent; border-color: transparent; color: var(--muted); }
+.bar { height: 4px; border-radius: 2px; background: var(--surface-2); margin: 10px 0 0; overflow: hidden; visibility: hidden; }
+.item.working .bar { visibility: visible; }
+.bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+figure { margin: 0; min-width: 0; }
+.media { aspect-ratio: 16 / 9; max-height: 300px; width: 100%; border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+  background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 16px 16px;
+  display: flex; align-items: center; justify-content: center; }
+.media img, .media video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.placeholder { color: var(--muted); font-size: 13px; background: var(--surface); padding: 4px 10px; border-radius: 6px; text-align: center; }
+figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
+figcaption b { color: var(--text); font-weight: 600; margin-right: 6px; }
+.lossless { color: var(--ok); font-weight: 600; }
+.item-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.msg { flex: 1; font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.msg.err { color: var(--err); }
+.item-foot button, .item-foot .btn { padding: 6px 12px; font-size: 13px; }
+.help { margin: 24px 0 48px; }
+.help summary { cursor: pointer; font-weight: 600; }
+.help h3 { font-size: 14px; margin: 16px 0 4px; }
+.help ol, .help ul { padding-left: 22px; margin: 4px 0; }
+.help li { margin: 2px 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>GIF 播放次數轉換</h1>
+    <p class="lead">一次轉換多個 GIF、影片、動態 WebP／APNG，輸出成只播一次（不重複）的 GIF。</p>
+    <p class="local">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      檔案只在這台電腦的瀏覽器裡處理，不會上傳，可離線使用
+    </p>
+    <div class="frame-warn" id="frame-warn" role="alert" hidden>
+      <b>⚠ 在這個畫面裡無法下載轉好的檔案</b>
+      本工具目前是在其他網頁的預覽畫面裡執行（例如 Dropbox 網頁預覽），瀏覽器會擋下存檔與下載，而且不會顯示任何提示。<br>
+      請把這個 HTML 檔下載到電腦，或在 Dropbox 桌面版的資料夾裡找到它，按右鍵 →「開啟方式」→ Microsoft Edge。開啟後網址列應為 <code>file:///</code> 開頭。
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="settings" aria-labelledby="set-h">
+    <h2 id="set-h">轉換設定</h2>
+    <div class="grid">
+      <fieldset class="wide">
+        <legend>輸出格式</legend>
+        <div class="seg">
+          <label><input type="radio" name="format" value="gif" checked data-pack><span>GIF 檔</span></label>
+          <label><input type="radio" name="format" value="html" data-pack><span>HTML（GIF）</span></label>
+          <label><input type="radio" name="format" value="video" data-pack><span>HTML（影片）</span></label>
+        </div>
+        <span class="hint" id="format-hint"></span>
+      </fieldset>
+      <fieldset id="bg-field">
+        <legend>HTML 背景色（留邊處）</legend>
+        <div class="seg">
+          <label><input type="radio" name="bg" value="ispring" checked data-pack><span>iSpring 灰</span></label>
+          <label><input type="radio" name="bg" value="auto" data-pack><span>自動</span></label>
+          <label><input type="radio" name="bg" value="custom" data-pack><span>自訂</span></label>
+          <input type="color" id="bg-color" value="#ced1d3" data-pack aria-label="自訂背景色">
+        </div>
+        <span class="hint" id="bg-hint"></span>
+      </fieldset>
+      <fieldset>
+        <legend>播放次數</legend>
+        <div class="seg">
+          <label><input type="radio" name="loops" value="1" checked><span>1 次（不重複）</span></label>
+          <label><input type="radio" name="loops" value="2"><span>2 次</span></label>
+          <label><input type="radio" name="loops" value="3"><span>3 次</span></label>
+          <label><input type="radio" name="loops" value="0"><span>無限循環</span></label>
+        </div>
+      </fieldset>
+      <fieldset id="end-field">
+        <legend>播完停在</legend>
+        <div class="seg">
+          <label><input type="radio" name="end" value="last" checked><span>最後一格</span></label>
+          <label><input type="radio" name="end" value="first"><span>第一格</span></label>
+        </div>
+      </fieldset>
+      <label>
+        <span class="lbl">寬度上限</span>
+        <select id="maxw">
+          <option value="0" selected>原始尺寸</option>
+          <option value="1920">1920 px</option>
+          <option value="1280">1280 px</option>
+          <option value="960">960 px</option>
+          <option value="854">854 px</option>
+          <option value="720">720 px</option>
+          <option value="640">640 px</option>
+          <option value="480">480 px</option>
+          <option value="320">320 px</option>
+        </select>
+        <span class="hint">只會縮小，不會放大；高度等比例</span>
+      </label>
+      <label>
+        <span class="lbl">幀率</span>
+        <select id="fps">
+          <option value="auto" selected>自動</option>
+          <option value="30">30 fps</option>
+          <option value="25">25 fps</option>
+          <option value="20">20 fps</option>
+          <option value="15">15 fps</option>
+          <option value="12">12 fps</option>
+          <option value="10">10 fps</option>
+        </select>
+        <span class="hint" id="fps-hint">自動：GIF／WebP 維持原速，影片用 15 fps</span>
+      </label>
+      <label id="colors-field">
+        <span class="lbl">色彩數</span>
+        <select id="colors">
+          <option value="256" selected>256 色（最佳）</option>
+          <option value="128">128 色</option>
+          <option value="64">64 色</option>
+          <option value="32">32 色</option>
+        </select>
+        <span class="hint">越少檔案越小，但漸層可能出現色帶</span>
+      </label>
+      <label id="vq-field">
+        <span class="lbl">影片畫質</span>
+        <select id="vq">
+          <option value="high">高（檔案較大）</option>
+          <option value="std" selected>標準</option>
+          <option value="small">較小檔案</option>
+        </select>
+        <span class="hint">H.264 MP4；畫面變化越多，檔案越大</span>
+      </label>
+      <label class="check" id="dither-field">
+        <input type="checkbox" id="dither">
+        <span>抖色（漸層較平順，檔案較大）</span>
+      </label>
+    </div>
+    <p class="note" id="mode-note"></p>
+  </section>
+
+  <section class="drop" id="drop" aria-label="加入檔案">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+    <p><strong>把檔案或整個資料夾拖到這裡</strong>，加入後會自動開始轉換</p>
+    <p class="muted">支援 GIF、MP4、MOV、WebM、動態 WebP、APNG</p>
+    <div class="btns">
+      <button type="button" id="pick-files">選擇檔案</button>
+      <button type="button" id="pick-dir">選擇資料夾</button>
+    </div>
+    <input type="file" id="file-input" multiple accept=".gif,.mp4,.m4v,.mov,.webm,.webp,.png,.apng" hidden>
+    <input type="file" id="dir-input" webkitdirectory multiple hidden>
+  </section>
+
+  <div class="toolbar">
+    <div class="status" id="summary" aria-live="polite">尚未加入檔案</div>
+    <div class="actions">
+      <button type="button" id="convert" class="primary" disabled>重新轉換</button>
+      <button type="button" id="save-dir" class="primary" disabled hidden>儲存到資料夾</button>
+      <button type="button" id="zip" disabled>下載 ZIP</button>
+      <button type="button" id="clear" class="ghost" disabled>清除全部</button>
+    </div>
+  </div>
+  <p class="notice" id="notice" aria-live="polite"></p>
+  <ul class="list" id="list"></ul>
+
+  <details class="help card">
+    <summary>使用說明與 iSpring 注意事項</summary>
+    <h3>使用步驟</h3>
+    <ol>
+      <li>先選好上方的轉換設定（預設就是「播放 1 次、原始尺寸」）。</li>
+      <li>把檔案或整個資料夾拖進虛線框，可一次放很多個；加入後會自動依序轉換。</li>
+      <li>在每個檔案的「轉換後」預覽確認效果，按「重播」可再看一次。</li>
+      <li>按「儲存到資料夾」選一個資料夾（例如原本放影片的資料夾），轉好的 GIF 會直接存進去；也可以按「下載 ZIP」打包。檔名會加上「_播一次」等後綴，資料夾裡已有同名檔案時會自動加上 (2)，不會覆蓋。</li>
+      <li>若之後改了設定，已完成的檔案會標示「需重新轉換」，按上方「重新轉換」即可。</li>
+    </ol>
+    <h3>轉換方式</h3>
+    <ul>
+      <li><b>GIF</b>：在「原始尺寸、自動幀率、256 色」時只修改播放次數設定，畫質完全不變（標示「無損」）。改了尺寸、幀率或色彩數才會重新編碼。</li>
+      <li><b>影片</b>：用內建解碼器處理，H.264、HEVC／H.265、ProRes、10-bit 等各種編碼都能轉，一樣只在本機處理。第一次轉影片時需要先載入解碼器（約 5～10 秒）。</li>
+      <li><b>1080p 影片</b>：GIF 檔案會很大，建議把「寬度上限」設為 960 或 1280。</li>
+      <li><b>動態 WebP／APNG</b>：需用 Chrome 或 Edge 開啟本工具。靜態圖片會自動略過。</li>
+      <li>「播放 1 次」的 GIF 不含循環設定區塊，Chrome、Edge、Firefox、Safari 都只播一次。「2 次／3 次」在不同瀏覽器可能相差一次。</li>
+    </ul>
+    <h3>HTML 網頁格式</h3>
+    <ul>
+      <li>「輸出格式」選「HTML（GIF）」或「HTML（影片）」後，每個動畫會輸出成一個資料夾：<code>index.html</code> 與 <code>data/animation.gif</code>（或 <code>data/animation.mp4</code>）。把整個資料夾放進課程網頁架構，節點連到 <code>index.html</code> 即可。</li>
+      <li><b>HTML（影片）</b>：網頁裡放 H.264 MP4，靜音自動播放，檔案通常比 GIF 小很多、畫質也較好。若瀏覽器擋下自動播放，畫面中央會出現播放鈕。轉換比 GIF 慢一些。</li>
+      <li>留邊背景色預設為 iSpring 播放器的灰色 <code>#ced1d3</code>，也可以改成「自動」（取動畫邊緣顏色）或自訂。</li>
+      <li>每次開啟（點選節點）都會從第一格開始播一次，播完停住；GIF 會先完整載入才開始播，不會邊下載邊卡頓。</li>
+      <li>動畫會等比例縮放到視窗大小，多出來的邊用背景色補滿。</li>
+      <li>在「GIF 檔」與「HTML（GIF）」之間切換、或改背景色，不需要重新轉換；切換到或離開「HTML（影片）」則需要重新轉換。</li>
+      <li>直接在電腦上雙擊 <code>index.html</code> 也能預覽；放上平台後請再實際測試一次。</li>
+    </ul>
+    <h3>放進 iSpring 測驗封面時</h3>
+    <ul>
+      <li>請用<b>發佈後的 HTML5 版本</b>在 Chrome／Edge 實際測試，不要只看編輯器裡的預覽。</li>
+      <li>GIF 從圖片載入那一刻就開始播放。若封面出現前有載入畫面，部分動畫可能在學員看到前就播完了。</li>
+      <li>學員重新作答回到封面時，瀏覽器可能直接顯示最後一格而不重播，這是 GIF 本身的特性。</li>
+      <li>若發佈設定會壓縮或轉換圖片，請確認發佈資料夾裡的 GIF 仍然只播一次。</li>
+    </ul>
+    <h3>存檔遇到問題時</h3>
+    <ul>
+      <li>第一次「儲存到資料夾」時，Edge／Chrome 會詢問是否允許這個網頁編輯該資料夾的檔案，請選擇允許。</li>
+      <li>若 Edge 表示無法開啟某個資料夾（例如「下載」「桌面」「文件」本身），請改選裡面的子資料夾，或新增一個資料夾。</li>
+      <li>若按了沒有反應，請按 Ctrl+J 開啟下載清單，查看是否被瀏覽器擋下；也可以在「轉換後」預覽圖上按右鍵，選「另存圖片」。</li>
+      <li>在 Dropbox 網頁預覽、Email 或雲端硬碟的預覽畫面裡開啟本工具時，瀏覽器會擋下存檔與下載。請先把 HTML 檔下載到電腦，再用 Edge 直接開啟（網址列為 <code>file:///</code> 開頭）。</li>
+    </ul>
+    <h3>授權</h3>
+    <p class="muted">內建解碼器為 ffmpeg.wasm @@FFCORE_VERSION@@（FFmpeg 專案，GPL 授權），只在轉換影片時才會載入。
+      原始碼：<a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener">github.com/ffmpegwasm/ffmpeg.wasm</a>；本工具其餘的程式碼就是這個 HTML 檔本身。</p>
+  </details>
+</main>
+
+<template id="item-tpl">
+  <li class="item">
+    <div class="item-head">
+      <span class="kind"></span>
+      <span class="name"></span>
+      <span class="badge"></span>
+      <button type="button" class="icon remove" aria-label="移除">×</button>
+    </div>
+    <div class="bar"><span></span></div>
+    <div class="cols">
+      <figure class="pane-src">
+        <div class="media"></div>
+        <figcaption><b>原始</b><span class="meta">讀取中…</span></figcaption>
+      </figure>
+      <figure class="pane-out">
+        <div class="media"><span class="placeholder">等待轉換</span></div>
+        <figcaption><b>轉換後</b><span class="meta">—</span></figcaption>
+      </figure>
+    </div>
+    <div class="item-foot">
+      <span class="msg"></span>
+      <button type="button" class="replay" disabled>重播</button>
+      <a class="btn dl" aria-disabled="true">下載</a>
+    </div>
+  </li>
+</template>
+
+<!-- 內建影片解碼器（ffmpeg.wasm），只在需要時才載入 -->
+<script type="text/plain" id="ffcore-js">@@FFCORE_JS@@</script>
+<script type="application/octet-stream" id="ffcore-wasm">@@FFCORE_WASM@@</script>
+
+<script>
+'use strict';
+
+// ============================================================
+// GIF 核心：解析、解碼、量化、串流編碼。
+// 頁面與背景執行緒（內建解碼器）共用同一份程式碼。
+// ============================================================
+function gifCore() {
+  const effDelay = d => (d <= 1 ? 10 : d);   // 瀏覽器把 0～1 (1/100 秒) 的延遲當成 10
+
+  class ByteWriter {
+    constructor(cap = 1 << 16) { this.buf = new Uint8Array(cap); this.len = 0; }
+    ensure(n) {
+      if (this.len + n <= this.buf.length) return;
+      let c = this.buf.length * 2;
+      while (c < this.len + n) c *= 2;
+      const b = new Uint8Array(c);
+      b.set(this.buf.subarray(0, this.len));
+      this.buf = b;
+    }
+    byte(v) { this.ensure(1); this.buf[this.len++] = v; }
+    bytes(a) { this.ensure(a.length); this.buf.set(a, this.len); this.len += a.length; }
+    u16(v) { this.ensure(2); this.buf[this.len++] = v & 255; this.buf[this.len++] = (v >> 8) & 255; }
+    u32(v) { this.u16(v & 0xffff); this.u16(v >>> 16); }
+    result() { return this.buf.slice(0, this.len); }
+  }
+
+  // ---------- GIF 解析 ----------
+  function parseGif(bytes) {
+    const sig = String.fromCharCode(...bytes.subarray(0, 6));
+    if (sig !== 'GIF87a' && sig !== 'GIF89a') throw new Error('不是有效的 GIF 檔。');
+    const len = bytes.length;
+    const width = bytes[6] | (bytes[7] << 8);
+    const height = bytes[8] | (bytes[9] << 8);
+    const packed = bytes[10];
+    let p = 13;
+    let gct = null;
+    if (packed & 0x80) {
+      const n = 2 << (packed & 7);
+      gct = bytes.subarray(p, p + n * 3);
+      p += n * 3;
+    }
+    const headerEnd = p;
+    const blocks = [];     // 依序記錄每個區塊，重寫時原樣搬移
+    const frames = [];
+    let loopCount = null;  // null = 沒有循環設定區塊（只播一次）
+    let pendingGce = null;
+
+    const skipSubBlocks = q => {
+      while (q < len) {
+        const n = bytes[q];
+        q += 1;
+        if (n === 0) return q;
+        q += n;
+      }
+      return len;
+    };
+
+    while (p < len) {
+      const b = bytes[p];
+      if (b === 0x3B) break;
+      if (b === 0x21) {
+        const start = p;
+        const label = bytes[p + 1];
+        const q = p + 2;
+        if (label === 0xF9) {
+          const pk = bytes[q + 1];
+          pendingGce = {
+            disposal: (pk >> 2) & 7,
+            transparent: !!(pk & 1),
+            delay: bytes[q + 2] | (bytes[q + 3] << 8),
+            transIndex: bytes[q + 4],
+          };
+          p = skipSubBlocks(q);
+          blocks.push({ kind: 'gce', start, end: p });
+          continue;
+        }
+        if (label === 0xFF) {
+          const size = bytes[q];
+          const id = String.fromCharCode(...bytes.subarray(q + 1, q + 1 + size));
+          let kind = 'ext';
+          if (id === 'NETSCAPE2.0' || id === 'ANIMEXTS1.0') {
+            kind = 'loop';
+            const d = q + 1 + size;
+            if (bytes[d] >= 3 && bytes[d + 1] === 1) loopCount = bytes[d + 2] | (bytes[d + 3] << 8);
+          }
+          p = skipSubBlocks(q);
+          blocks.push({ kind, start, end: p });
+          continue;
+        }
+        p = skipSubBlocks(q);
+        blocks.push({ kind: 'ext', start, end: p });
+        continue;
+      }
+      if (b === 0x2C) {
+        if (p + 10 > len) break;
+        const start = p;
+        const x = bytes[p + 1] | (bytes[p + 2] << 8);
+        const y = bytes[p + 3] | (bytes[p + 4] << 8);
+        const w = bytes[p + 5] | (bytes[p + 6] << 8);
+        const h = bytes[p + 7] | (bytes[p + 8] << 8);
+        const pk = bytes[p + 9];
+        p += 10;
+        let lct = null;
+        if (pk & 0x80) {
+          const n = 2 << (pk & 7);
+          lct = bytes.subarray(p, p + n * 3);
+          p += n * 3;
+        }
+        const minCodeSize = bytes[p];
+        const dataStart = p + 1;
+        p = skipSubBlocks(dataStart);
+        frames.push({ x, y, w, h, interlaced: !!(pk & 0x40), lct, minCodeSize, dataStart, dataEnd: p,
+          gce: pendingGce, imgStart: start, imgEnd: p });
+        blocks.push({ kind: 'img', start, end: p });
+        pendingGce = null;
+        continue;
+      }
+      break; // 無法辨識的資料：忽略其後內容
+    }
+    return { width, height, gct, headerEnd, blocks, frames, loopCount };
+  }
+
+  function gifDurationCs(g) {
+    return g.frames.reduce((s, f) => s + effDelay(f.gce ? f.gce.delay : 0), 0);
+  }
+
+  function gatherSubBlocks(bytes, p, end) {
+    let total = 0;
+    for (let q = p; q < end && bytes[q]; q += bytes[q] + 1) total += bytes[q];
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (let q = p; q < end && bytes[q]; q += bytes[q] + 1) {
+      const n = bytes[q];
+      out.set(bytes.subarray(q + 1, Math.min(q + 1 + n, bytes.length)), o);
+      o += n;
+    }
+    return out;
+  }
+
+  function lzwDecode(minCodeSize, data, pixelCount) {
+    const out = new Uint8Array(pixelCount);
+    if (minCodeSize < 1 || minCodeSize > 11) throw new Error('GIF 資料損毀。');
+    const clear = 1 << minCodeSize, eoi = clear + 1;
+    const prefix = new Uint16Array(4096), suffix = new Uint8Array(4096), stack = new Uint8Array(4097);
+    for (let i = 0; i < clear; i++) suffix[i] = i;
+    let codeSize = minCodeSize + 1, codeMask = (1 << codeSize) - 1, avail = clear + 2;
+    let oldCode = -1, first = 0, bits = 0, datum = 0, pos = 0, op = 0;
+    while (op < pixelCount) {
+      while (bits < codeSize) {
+        if (pos >= data.length) return out;
+        datum |= data[pos++] << bits;
+        bits += 8;
+      }
+      let code = datum & codeMask;
+      datum >>>= codeSize;
+      bits -= codeSize;
+      if (code === clear) {
+        codeSize = minCodeSize + 1; codeMask = (1 << codeSize) - 1; avail = clear + 2; oldCode = -1;
+        continue;
+      }
+      if (code === eoi) break;
+      if (oldCode === -1) {
+        if (code >= clear) return out;
+        out[op++] = suffix[code];
+        oldCode = code; first = code;
+        continue;
+      }
+      const inCode = code;
+      let sp = 0;
+      if (code >= avail) { stack[sp++] = first; code = oldCode; }
+      while (code >= clear) { stack[sp++] = suffix[code]; code = prefix[code]; }
+      first = suffix[code];
+      stack[sp++] = first;
+      if (avail < 4096) {
+        prefix[avail] = oldCode; suffix[avail] = first; avail++;
+        if ((avail & codeMask) === 0 && avail < 4096) { codeSize++; codeMask += avail; }
+      }
+      oldCode = inCode;
+      while (sp > 0 && op < pixelCount) out[op++] = stack[--sp];
+    }
+    return out;
+  }
+
+  function decodeFrameIndices(bytes, f) {
+    const idx = lzwDecode(f.minCodeSize, gatherSubBlocks(bytes, f.dataStart, f.dataEnd), f.w * f.h);
+    if (!f.interlaced) return idx;
+    const out = new Uint8Array(idx.length);
+    let row = 0;
+    for (const [start, step] of [[0, 8], [4, 8], [2, 4], [1, 2]]) {
+      for (let y = start; y < f.h; y += step, row++) out.set(idx.subarray(row * f.w, (row + 1) * f.w), y * f.w);
+    }
+    return out;
+  }
+
+  // 逐格合成完整畫面（處理透明與 disposal）。
+  // 為了省記憶體，每格回傳的是同一塊緩衝區，取用後不可保留。
+  function* gifFrames(bytes, g) {
+    const W = g.width, H = g.height;
+    const canvas = new Uint8ClampedArray(W * H * 4);
+    for (let fi = 0; fi < g.frames.length; fi++) {
+      const f = g.frames[fi];
+      const gce = f.gce || { disposal: 0, transparent: false, delay: 0, transIndex: 0 };
+      const pal = f.lct || g.gct;
+      if (!pal) throw new Error('GIF 缺少色盤，無法解碼。');
+      const palLen = pal.length / 3;
+      const saved = gce.disposal === 3 ? canvas.slice() : null;
+      const idx = decodeFrameIndices(bytes, f);
+      const ti = gce.transparent ? gce.transIndex : -1;
+      const x1 = Math.min(W, f.x + f.w), y1 = Math.min(H, f.y + f.h);
+      for (let y = f.y; y < y1; y++) {
+        let s = (y - f.y) * f.w;
+        let o = (y * W + f.x) * 4;
+        for (let x = f.x; x < x1; x++, s++, o += 4) {
+          const c = idx[s];
+          if (c === ti || c >= palLen) continue;
+          canvas[o] = pal[c * 3]; canvas[o + 1] = pal[c * 3 + 1]; canvas[o + 2] = pal[c * 3 + 2]; canvas[o + 3] = 255;
+        }
+      }
+      yield { rgba: canvas, delay: effDelay(gce.delay), index: fi };
+      if (gce.disposal === 2) {
+        for (let y = f.y; y < y1; y++) canvas.fill(0, (y * W + f.x) * 4, (y * W + x1) * 4);
+      } else if (saved) {
+        canvas.set(saved);
+      }
+    }
+  }
+
+  // 第一格是否完整蓋住畫布且不透明（可直接複製到最後當結尾畫面）
+  function firstFrameCoversCanvas(bytes, g) {
+    const f = g.frames[0];
+    if (f.x !== 0 || f.y !== 0 || f.w < g.width || f.h < g.height) return false;
+    if (!f.gce || !f.gce.transparent) return true;
+    const idx = decodeFrameIndices(bytes, f);
+    const ti = f.gce.transIndex;
+    for (let y = 0; y < g.height; y++) {
+      for (let x = 0, s = y * f.w; x < g.width; x++, s++) if (idx[s] === ti) return false;
+    }
+    return true;
+  }
+
+  // ---------- GIF 寫出 ----------
+  const NETSCAPE = [0x21, 0xFF, 0x0B, ...'NETSCAPE2.0'.split('').map(c => c.charCodeAt(0))];
+
+  // loops：1 = 播一次（不寫循環區塊），0 = 無限，n = 共播 n 次
+  function writeLoopExt(w, loops) {
+    if (loops === 1) return;
+    const n = loops === 0 ? 0 : loops - 1;   // 欄位意義是「再重播幾次」
+    w.bytes(NETSCAPE);
+    w.bytes([3, 1, n & 255, (n >> 8) & 255, 0]);
+  }
+
+  // 無損：原樣搬移所有區塊，只換掉循環設定
+  function rewriteGif(src, g, loops, appendFirst) {
+    const w = new ByteWriter(src.length + 64 + (appendFirst ? g.frames[0].imgEnd - g.frames[0].imgStart + 8 : 0));
+    w.bytes(src.subarray(0, g.headerEnd));
+    w.buf[3] = 0x38; w.buf[4] = 0x39; w.buf[5] = 0x61; // GIF89a
+    writeLoopExt(w, loops);
+    for (const b of g.blocks) if (b.kind !== 'loop') w.bytes(src.subarray(b.start, b.end));
+    if (appendFirst) {
+      const f = g.frames[0];
+      w.bytes([0x21, 0xF9, 4, 1 << 2, 2, 0, 0, 0]);
+      w.bytes(src.subarray(f.imgStart, f.imgEnd));
+    }
+    w.byte(0x3B);
+    return w.result();
+  }
+
+  const LZW_HSIZE = 5003;
+  const lzwHtab = new Int32Array(LZW_HSIZE);
+  const lzwCodetab = new Int32Array(LZW_HSIZE);
+  const BIT_MASKS = [0x0000, 0x0001, 0x0003, 0x0007, 0x000F, 0x001F, 0x003F, 0x007F, 0x00FF,
+    0x01FF, 0x03FF, 0x07FF, 0x0FFF, 0x1FFF, 0x3FFF, 0x7FFF, 0xFFFF];
+
+  function lzwEncode(w, pixels, minCodeSize) {
+    const initBits = minCodeSize + 1;
+    const clearCode = 1 << minCodeSize, eofCode = clearCode + 1;
+    let nBits = initBits, maxCode = (1 << nBits) - 1, freeEnt = clearCode + 2, clearFlg = false;
+    let curAccum = 0, curBits = 0;
+    const accum = new Uint8Array(256);
+    let aCount = 0;
+    const htab = lzwHtab, codetab = lzwCodetab;
+
+    w.byte(minCodeSize);
+    const flushChar = () => {
+      if (aCount > 0) { w.byte(aCount); w.bytes(accum.subarray(0, aCount)); aCount = 0; }
+    };
+    const output = code => {
+      curAccum &= BIT_MASKS[curBits];
+      curAccum = curBits > 0 ? curAccum | (code << curBits) : code;
+      curBits += nBits;
+      while (curBits >= 8) {
+        accum[aCount++] = curAccum & 0xff;
+        if (aCount >= 254) flushChar();
+        curAccum >>= 8;
+        curBits -= 8;
+      }
+      if (freeEnt > maxCode || clearFlg) {
+        if (clearFlg) { nBits = initBits; maxCode = (1 << nBits) - 1; clearFlg = false; }
+        else { nBits++; maxCode = nBits === 12 ? 4096 : (1 << nBits) - 1; }
+      }
+      if (code === eofCode) {
+        while (curBits > 0) {
+          accum[aCount++] = curAccum & 0xff;
+          if (aCount >= 254) flushChar();
+          curAccum >>= 8;
+          curBits -= 8;
+        }
+        flushChar();
+      }
+    };
+
+    let hshift = 0;
+    for (let fcode = LZW_HSIZE; fcode < 65536; fcode *= 2) hshift++;
+    hshift = 8 - hshift;
+    htab.fill(-1);
+    output(clearCode);
+    let ent = pixels[0];
+    outer:
+    for (let i = 1; i < pixels.length; i++) {
+      const c = pixels[i];
+      const fcode = (c << 12) + ent;
+      let h = (c << hshift) ^ ent;
+      if (htab[h] === fcode) { ent = codetab[h]; continue; }
+      if (htab[h] >= 0) {
+        const disp = h === 0 ? 1 : LZW_HSIZE - h;
+        do {
+          if ((h -= disp) < 0) h += LZW_HSIZE;
+          if (htab[h] === fcode) { ent = codetab[h]; continue outer; }
+        } while (htab[h] >= 0);
+      }
+      output(ent);
+      ent = c;
+      if (freeEnt < 4096) {
+        codetab[h] = freeEnt++;
+        htab[h] = fcode;
+      } else {
+        htab.fill(-1);
+        freeEnt = clearCode + 2;
+        clearFlg = true;
+        output(clearCode);
+      }
+    }
+    output(ent);
+    output(eofCode);
+    w.byte(0);
+  }
+
+  function writeFrame(w, pixels, x, y, fw, fh, delay, disposal, transIndex, minCodeSize) {
+    w.bytes([0x21, 0xF9, 4, (disposal << 2) | (transIndex >= 0 ? 1 : 0)]);
+    const delayPos = w.len;
+    w.u16(Math.max(2, Math.min(65535, delay)));
+    w.byte(transIndex >= 0 ? transIndex : 0);
+    w.byte(0);
+    w.byte(0x2C);
+    w.u16(x); w.u16(y); w.u16(fw); w.u16(fh);
+    w.byte(0);
+    lzwEncode(w, pixels, minCodeSize);
+    return delayPos;
+  }
+
+  // ---------- 色彩量化 ----------
+  const CW = [3, 4, 2]; // 色差權重（R、G、B）
+
+  // 第一階段：看過畫格後決定色盤。只累計統計資料，不保留畫格。
+  class PaletteBuilder {
+    constructor(limit) {
+      this.limit = limit;
+      this.uniq = new Map();
+      this.uniqOver = false;
+      this.hasAlpha = false;
+      this.cnt = new Float64Array(32768);
+      this.sr = new Float64Array(32768);
+      this.sg = new Float64Array(32768);
+      this.sb = new Float64Array(32768);
+      this.offset = 0;
+    }
+    add(d) {
+      const n = d.length >> 2;
+      if (!this.hasAlpha) {
+        for (let i = 3; i < d.length; i += 4) if (d[i] < 128) { this.hasAlpha = true; break; }
+      }
+      if (!this.uniqOver) {
+        const m = this.uniq, cap = this.limit;
+        let last = -1;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 128) continue;
+          const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+          if (c === last) continue;
+          last = c;
+          if (!m.has(c)) {
+            m.set(c, m.size);
+            if (m.size > cap) { this.uniqOver = true; break; }
+          }
+        }
+      }
+      const step = Math.max(1, Math.floor(n / 250000));
+      const { cnt, sr, sg, sb } = this;
+      for (let p = this.offset++ % step; p < n; p += step) {
+        const i = p * 4;
+        if (d[i + 3] < 128) continue;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const k = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        cnt[k]++; sr[k] += r; sg[k] += g; sb[k] += b;
+      }
+    }
+    build() {
+      const limit = this.limit, m = this.uniq;
+      if (!this.uniqOver && m.size > 0 && (m.size <= limit - 1 || (!this.hasAlpha && m.size <= limit))) {
+        const pal = new Uint8Array(m.size * 3);
+        for (const [c, i] of m) { pal[i * 3] = (c >> 16) & 255; pal[i * 3 + 1] = (c >> 8) & 255; pal[i * 3 + 2] = c & 255; }
+        return { pal, exact: m, hasAlpha: this.hasAlpha };
+      }
+      const bins = [];
+      for (let k = 0; k < 32768; k++) {
+        const c = this.cnt[k];
+        if (c > 0) bins.push([this.sr[k] / c, this.sg[k] / c, this.sb[k] / c, c]);
+      }
+      if (!bins.length) bins.push([0, 0, 0, 1]);
+      return { pal: quantizeBins(bins, limit - 1), exact: null, hasAlpha: this.hasAlpha };
+    }
+  }
+
+  // 以變異數為準的中位切割，再用 k-means 微調
+  function quantizeBins(bins, maxColors) {
+    const boxStats = items => {
+      let w = 0, m0 = 0, m1 = 0, m2 = 0;
+      for (const b of items) { w += b[3]; m0 += b[0] * b[3]; m1 += b[1] * b[3]; m2 += b[2] * b[3]; }
+      m0 /= w; m1 /= w; m2 /= w;
+      let v0 = 0, v1 = 0, v2 = 0;
+      for (const b of items) {
+        v0 += (b[0] - m0) ** 2 * b[3]; v1 += (b[1] - m1) ** 2 * b[3]; v2 += (b[2] - m2) ** 2 * b[3];
+      }
+      const vs = [v0 * CW[0], v1 * CW[1], v2 * CW[2]];
+      return { items, w, mean: [m0, m1, m2], sse: vs[0] + vs[1] + vs[2], ch: vs.indexOf(Math.max(...vs)) };
+    };
+
+    let palette;
+    if (bins.length <= maxColors) {
+      palette = bins.map(b => [b[0], b[1], b[2]]);
+    } else {
+      const boxes = [boxStats(bins)];
+      while (boxes.length < maxColors) {
+        let bi = -1, best = 0;
+        for (let i = 0; i < boxes.length; i++) {
+          if (boxes[i].items.length > 1 && boxes[i].sse > best) { best = boxes[i].sse; bi = i; }
+        }
+        if (bi < 0) break;
+        const box = boxes[bi];
+        const ch = box.ch;
+        const items = box.items.slice().sort((a, b) => a[ch] - b[ch]);
+        let acc = 0, cut = 1;
+        for (let i = 0; i < items.length - 1; i++) {
+          acc += items[i][3];
+          cut = i + 1;
+          if (acc >= box.w / 2) break;
+        }
+        boxes.splice(bi, 1, boxStats(items.slice(0, cut)), boxStats(items.slice(cut)));
+      }
+      palette = boxes.map(b => b.mean.slice());
+      for (let it = 0; it < 4; it++) {
+        const acc = palette.map(() => [0, 0, 0, 0]);
+        for (const b of bins) {
+          let bj = 0, bd = Infinity;
+          for (let j = 0; j < palette.length; j++) {
+            const p = palette[j];
+            const d = (b[0] - p[0]) ** 2 * CW[0] + (b[1] - p[1]) ** 2 * CW[1] + (b[2] - p[2]) ** 2 * CW[2];
+            if (d < bd) { bd = d; bj = j; }
+          }
+          const a = acc[bj];
+          a[0] += b[0] * b[3]; a[1] += b[1] * b[3]; a[2] += b[2] * b[3]; a[3] += b[3];
+        }
+        for (let j = 0; j < palette.length; j++) {
+          const a = acc[j];
+          if (a[3] > 0) palette[j] = [a[0] / a[3], a[1] / a[3], a[2] / a[3]];
+        }
+      }
+    }
+    const out = new Uint8Array(palette.length * 3);
+    palette.forEach((p, j) => { out[j * 3] = Math.round(p[0]); out[j * 3 + 1] = Math.round(p[1]); out[j * 3 + 2] = Math.round(p[2]); });
+    return out;
+  }
+
+  function makeNearest(pal) {
+    const n = pal.length / 3;
+    const lut = new Uint16Array(1 << 21);
+    return (r, g, b) => {
+      const k = ((r >> 1) << 14) | ((g >> 1) << 7) | (b >> 1);
+      const v = lut[k];
+      if (v) return v - 1;
+      let bj = 0, bd = Infinity;
+      for (let j = 0; j < n; j++) {
+        const dr = r - pal[j * 3], dg = g - pal[j * 3 + 1], db = b - pal[j * 3 + 2];
+        const d = dr * dr * CW[0] + dg * dg * CW[1] + db * db * CW[2];
+        if (d < bd) { bd = d; bj = j; }
+      }
+      lut[k] = bj + 1;
+      return bj;
+    };
+  }
+
+  function mapFrame(d, W, H, ctx) {
+    const P = W * H;
+    const out = new Uint8Array(P);
+    const { exact, nearest, pal, transIndex, dither, alphaMode } = ctx;
+    if (exact) {
+      let lastC = -1, lastI = 0;
+      for (let p = 0, i = 0; p < P; p++, i += 4) {
+        if (alphaMode && d[i + 3] < 128) { out[p] = transIndex; continue; }
+        const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        if (c !== lastC) {
+          lastC = c;
+          const v = exact.get(c);
+          lastI = v === undefined ? nearest(d[i], d[i + 1], d[i + 2]) : v;
+        }
+        out[p] = lastI;
+      }
+      return out;
+    }
+    if (!dither) {
+      for (let p = 0, i = 0; p < P; p++, i += 4) {
+        out[p] = alphaMode && d[i + 3] < 128 ? transIndex : nearest(d[i], d[i + 1], d[i + 2]);
+      }
+      return out;
+    }
+    // Floyd–Steinberg 抖色
+    let cur = new Float32Array((W + 2) * 3), next = new Float32Array((W + 2) * 3);
+    const clamp = v => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+    for (let y = 0; y < H; y++) {
+      next.fill(0);
+      for (let x = 0; x < W; x++) {
+        const p = y * W + x, i = p * 4;
+        if (alphaMode && d[i + 3] < 128) { out[p] = transIndex; continue; }
+        const e = (x + 1) * 3;
+        const r = clamp(d[i] + cur[e]), g = clamp(d[i + 1] + cur[e + 1]), b = clamp(d[i + 2] + cur[e + 2]);
+        const j = nearest(r, g, b);
+        out[p] = j;
+        const er = r - pal[j * 3], eg = g - pal[j * 3 + 1], eb = b - pal[j * 3 + 2];
+        cur[e + 3] += er * 7 / 16; cur[e + 4] += eg * 7 / 16; cur[e + 5] += eb * 7 / 16;
+        next[e - 3] += er * 3 / 16; next[e - 2] += eg * 3 / 16; next[e - 1] += eb * 3 / 16;
+        next[e] += er * 5 / 16; next[e + 1] += eg * 5 / 16; next[e + 2] += eb * 5 / 16;
+        next[e + 3] += er / 16; next[e + 4] += eg / 16; next[e + 5] += eb / 16;
+      }
+      [cur, next] = [next, cur];
+    }
+    return out;
+  }
+
+  const sameBytes = (a, b) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+
+  // 第二階段：逐格寫出 GIF。記憶體只保留上一格，與影片長度無關。
+  class GifStreamEncoder {
+    constructor(W, H, palInfo, opt) {
+      const { pal, exact, hasAlpha } = palInfo;
+      const nColors = pal.length / 3;
+      const transIndex = nColors < 256 ? nColors : -1;
+      const palSize = nColors + (transIndex >= 0 ? 1 : 0);
+      let palBits = 1;
+      while ((1 << palBits) < palSize) palBits++;
+      this.W = W; this.H = H; this.opt = opt;
+      this.minCodeSize = Math.max(2, palBits);
+      this.alphaMode = hasAlpha;
+      this.transIndex = transIndex;
+      this.pal = pal;
+      this.mctx = { exact, nearest: makeNearest(pal), pal, transIndex, dither: !!opt.dither, alphaMode: hasAlpha };
+      const w = new ByteWriter(1024 + (3 << palBits));
+      w.bytes([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+      w.u16(W); w.u16(H);
+      w.byte(0x80 | ((palBits - 1) << 4) | (palBits - 1));
+      w.byte(0); w.byte(0);
+      const gct = new Uint8Array(3 << palBits);
+      gct.set(pal);
+      w.bytes(gct);
+      writeLoopExt(w, opt.loops);
+      this.parts = [w.result()];
+      this.prev = null; this.first = null;
+      this.lastPart = null; this.lastDelayOff = 0; this.lastDelay = 0;
+      this.frames = 0; this.time = 0; this.lastSlot = -1;
+      this.fps = opt.fps || 0;
+    }
+    // delay：1/100 秒。設了 fps 時，同一個時間格內的畫格會被丟掉（總長度不變）
+    push(rgba, delay) {
+      const t = this.time;
+      this.time += delay;
+      if (this.fps) {
+        const slot = Math.floor(t * this.fps / 100 + 1e-6);
+        if (this.prev && slot === this.lastSlot) { this.extend(delay); return; }
+        this.lastSlot = slot;
+      }
+      const cur = mapFrame(rgba, this.W, this.H, this.mctx);
+      if (!this.first) this.first = cur;
+      this.emit(cur, delay);
+    }
+    extend(delay) {
+      this.lastDelay = Math.min(65535, this.lastDelay + delay);
+      this.lastPart[this.lastDelayOff] = this.lastDelay & 255;
+      this.lastPart[this.lastDelayOff + 1] = this.lastDelay >> 8;
+    }
+    write(pixels, x, y, fw, fh, delay, disposal, ti) {
+      const w = new ByteWriter(fw * fh + 64);
+      const off = writeFrame(w, pixels, x, y, fw, fh, delay, disposal, ti, this.minCodeSize);
+      this.lastPart = w.result();
+      this.lastDelayOff = off;
+      this.lastDelay = Math.max(2, Math.min(65535, delay));
+      this.parts.push(this.lastPart);
+      this.frames++;
+    }
+    emit(cur, delay) {
+      const { W, H, transIndex, prev } = this;
+      if (this.alphaMode) {
+        // 有透明：每格都是完整畫面，播完清除再畫下一格
+        if (prev && sameBytes(prev, cur)) return this.extend(delay);
+        this.write(cur, 0, 0, W, H, delay, 2, transIndex);
+      } else if (!prev) {
+        this.write(cur, 0, 0, W, H, delay, 1, -1);
+      } else {
+        // 只寫入有變化的矩形範圍，沒變的像素設成透明
+        let minX = W, minY = H, maxX = -1, maxY = -1;
+        for (let y = 0; y < H; y++) {
+          const row = y * W;
+          for (let x = 0; x < W; x++) {
+            if (cur[row + x] !== prev[row + x]) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              maxY = y;
+            }
+          }
+        }
+        if (maxX < 0) return this.extend(delay);
+        const fw = maxX - minX + 1, fh = maxY - minY + 1;
+        const sub = new Uint8Array(fw * fh);
+        let usedTrans = false;
+        for (let y = 0; y < fh; y++) {
+          const src = (minY + y) * W + minX;
+          for (let x = 0; x < fw; x++) {
+            const v = cur[src + x];
+            if (transIndex >= 0 && v === prev[src + x]) { sub[y * fw + x] = transIndex; usedTrans = true; }
+            else sub[y * fw + x] = v;
+          }
+        }
+        this.write(sub, minX, minY, fw, fh, delay, 1, usedTrans ? transIndex : -1);
+      }
+      this.prev = cur;
+    }
+    finish() {
+      if (this.opt.endOnFirst && this.first && this.prev) this.emit(this.first, 2);
+      this.parts.push(Uint8Array.of(0x3B));
+      const edgeColor = this.prev ? edgeColorIdx(this.prev, this.W, this.H, this.pal, this.transIndex) : null;
+      return { parts: this.parts, frames: this.frames, durationCs: this.time, edgeColor };
+    }
+  }
+
+  // 畫面四周邊緣最常出現的顏色，用來當 HTML 留邊的背景色
+  const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+  function edgeMode(W, H, keyAt) {
+    const counts = new Map();
+    const add = p => { const k = keyAt(p); if (k >= 0) counts.set(k, (counts.get(k) || 0) + 1); };
+    for (let x = 0; x < W; x++) { add(x); add((H - 1) * W + x); }
+    for (let y = 1; y < H - 1; y++) { add(y * W); add(y * W + W - 1); }
+    let best = -1, bc = 0;
+    for (const [k, n] of counts) if (n > bc) { bc = n; best = k; }
+    return best;
+  }
+  function edgeColorRGBA(d, W, H) {
+    const c = edgeMode(W, H, p => (d[p * 4 + 3] < 128 ? -1 : (d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]));
+    return c < 0 ? null : hex((c >> 16) & 255, (c >> 8) & 255, c & 255);
+  }
+  function edgeColorIdx(idx, W, H, pal, transIndex) {
+    const j = edgeMode(W, H, p => (idx[p] === transIndex ? -1 : idx[p]));
+    return j < 0 ? null : hex(pal[j * 3], pal[j * 3 + 1], pal[j * 3 + 2]);
+  }
+
+  function targetSize(sw, sh, maxW) {
+    if (maxW > 0 && sw > maxW) return { W: maxW, H: Math.max(1, Math.round(sh * maxW / sw)) };
+    return { W: sw, H: sh };
+  }
+
+  return { effDelay, ByteWriter, parseGif, gifDurationCs, gifFrames, firstFrameCoversCanvas, rewriteGif, edgeColorRGBA,
+    PaletteBuilder, GifStreamEncoder, targetSize };
+}
+
+// ============================================================
+// 內建解碼器的背景執行緒（ffmpeg.wasm）。
+// 這個函式會被轉成文字，與 ffmpeg 核心一起放進 Worker 執行。
+// ============================================================
+function ffWorkerMain(C) {
+  let ff = null;
+  let sink = null;
+  const logs = [];
+
+  const exec = args => {
+    logs.length = 0;
+    const ret = ff.exec(...args);
+    ff.reset();
+    return ret;
+  };
+  const lastError = () => {
+    const l = logs.map(x => String(x).trim()).filter(x => x && !/^Aborted/.test(x));
+    return l.length ? l[l.length - 1] : '未知錯誤';
+  };
+
+  function parseProbe() {
+    const text = logs.join('\n');
+    const d = text.match(/Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/);
+    const duration = d ? (+d[1]) * 3600 + (+d[2]) * 60 + parseFloat(d[3]) : 0;
+    const line = (text.match(/Stream #[^\n]*Video: [^\n]*/) || [''])[0];
+    const codec = (line.match(/Video: ([A-Za-z0-9_]+)/) || ['', ''])[1];
+    const sz = line.match(/, (\d{2,5})x(\d{2,5})/);
+    let width = sz ? +sz[1] : 0, height = sz ? +sz[2] : 0;
+    const rot = text.match(/rotation of (-?[\d.]+) degrees/);
+    if (rot && Math.abs(Math.round(parseFloat(rot[1]))) % 180 === 90) [width, height] = [height, width];
+    const fr = line.match(/([\d.]+) fps/);
+    return { duration, codec, width, height, fps: fr ? parseFloat(fr[1]) : 0 };
+  }
+
+  // ffmpeg 分批寫出的 rawvideo 資料，湊滿一格就交給 onFrame
+  function makeSink(frameSize, onFrame) {
+    const fb = new Uint8Array(frameSize);
+    let fill = 0;
+    return (buf, off, len) => {
+      const src = new Uint8Array(buf.buffer, buf.byteOffset + off, len);
+      let p = 0;
+      while (p < len) {
+        const n = Math.min(len - p, frameSize - fill);
+        fb.set(src.subarray(p, p + n), fill);
+        fill += n;
+        p += n;
+        if (fill === frameSize) { onFrame(fb); fill = 0; }
+      }
+    };
+  }
+
+  function run(file, o) {
+    const FS = ff.FS;
+    FS.mount(FS.filesystems.WORKERFS, { files: [file] }, '/in');
+    try {
+      const input = 'file:/in/' + file.name;
+      exec(['-hide_banner', '-loglevel', 'info', '-i', input]);
+      const info = parseProbe();
+      if (!info.width) throw new Error('內建解碼器也無法讀取這個檔案（找不到影像）。');
+      if (info.duration > o.maxSec) throw new Error(`影片長 ${info.duration.toFixed(1)} 秒，超過 ${o.maxSec} 秒上限。GIF 會非常大，建議先剪短。`);
+      postMessage({ type: 'info', ...info });
+
+      const { W, H } = C.targetSize(info.width, info.height, o.maxW);
+      const frameSize = W * H * 4;
+      const fps = o.fps, fpsA = Math.min(fps, 5);
+      const expectA = info.duration ? Math.max(1, Math.ceil(info.duration * fpsA)) : 0;
+      const expectB = info.duration ? Math.max(1, Math.ceil(info.duration * fps)) : 0;
+      let lastPost = 0;
+      const report = p => {
+        const now = Date.now();
+        if (now - lastPost > 150) { lastPost = now; postMessage({ type: 'progress', p }); }
+      };
+      const out = (vf, extra = []) => ['-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `${vf},scale=${W}:${H}:flags=lanczos`,
+        ...extra, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-y', '/dev/gifsink'];
+
+      // 第一階段：決定色盤。先只解關鍵格（很快）；關鍵格太稀疏時，改用每秒 5 格掃過整段。
+      const palettePass = (decoderArgs, vf, weight, expect) => {
+        const builder = new C.PaletteBuilder(o.colors);
+        let a = 0;
+        sink = makeSink(frameSize, fr => {
+          builder.add(fr);
+          a++;
+          if (expect) report(weight * Math.min(1, a / expect));
+        });
+        const ret = exec(['-hide_banner', '-loglevel', 'error', ...decoderArgs, '-i', input, ...out(vf, expect ? [] : ['-vsync', '0'])]);
+        return ret === 0 ? { builder, count: a } : { builder: null, count: 0 };
+      };
+      const needKeys = Math.min(30, Math.max(3, Math.ceil(info.duration / 2)));
+      let pass = palettePass(['-skip_frame', 'nokey'], "select='isnan(prev_selected_t)+gte(t-prev_selected_t,0.5)'", 0.05, 0);
+      if (pass.count < needKeys) pass = palettePass(['-skip_frame', 'nonref'], `fps=${fpsA}`, 0.3, expectA);
+      if (!pass.count) pass = palettePass([], `fps=${fpsA}`, 0.3, expectA);
+      if (!pass.count) throw new Error('內建解碼器無法解碼這個影片：' + lastError());
+      const builder = pass.builder;
+
+      // 第二階段：逐格解碼、量化、寫出
+      const enc = new C.GifStreamEncoder(W, H, builder.build(),
+        { loops: o.loops, endOnFirst: o.endOnFirst, dither: o.dither, fps: 0 });
+      let k = 0;
+      sink = makeSink(frameSize, fr => {
+        enc.push(fr, Math.round(100 * (k + 1) / fps) - Math.round(100 * k / fps));
+        k++;
+        report(0.3 + 0.7 * (expectB ? Math.min(1, k / expectB) : 0));
+      });
+      const ret = exec(['-hide_banner', '-loglevel', 'error', '-i', input, ...out(`fps=${fps}`)]);
+      if (ret !== 0 || k === 0) throw new Error('內建解碼器無法解碼這個影片：' + lastError());
+      return { width: W, height: H, ...enc.finish() };
+    } finally {
+      sink = null;
+      try { FS.unmount('/in'); } catch (_) { /* 已卸載 */ }
+    }
+  }
+
+  // 編碼成 H.264 MP4（給「HTML（影片）」用）
+  function runMp4(file, o) {
+    const FS = ff.FS;
+    FS.mount(FS.filesystems.WORKERFS, { files: [file] }, '/in');
+    try {
+      const input = 'file:/in/' + file.name;
+      exec(['-hide_banner', '-loglevel', 'info', '-i', input]);
+      const info = parseProbe();
+      if (!info.width) throw new Error('內建解碼器也無法讀取這個檔案（找不到影像）。');
+      if (info.duration > o.maxSec) throw new Error(`長度 ${info.duration.toFixed(1)} 秒，超過 ${o.maxSec} 秒上限，建議先剪短。`);
+      if (o.reportInfo) postMessage({ type: 'info', ...info });
+      let { W, H } = C.targetSize(info.width, info.height, o.maxW);
+      W = Math.max(2, W - (W % 2));   // H.264 需要偶數尺寸
+      H = Math.max(2, H - (H % 2));
+      let graph;
+      if (o.flatten) {
+        // GIF／動態圖可能有透明區域：先疊在背景色上，並轉成固定幀率
+        const r = o.fps || 30;
+        graph = ['-filter_complex',
+          `color=c=0x${o.bg.slice(1)}:s=${W}x${H}:r=${r}[bg];[0:v:0]fps=${r},scale=${W}:${H}:flags=lanczos,format=rgba[fg];` +
+          '[bg][fg]overlay=shortest=1,format=yuv420p[v]', '-map', '[v]'];
+      } else {
+        const vf = [];
+        if (o.fps) vf.push(`fps=${o.fps}`);
+        else if (info.fps > 30.5) vf.push('fps=30');
+        vf.push(`scale=${W}:${H}:flags=lanczos`, 'format=yuv420p');
+        graph = ['-map', '0:v:0', '-vf', vf.join(',')];
+      }
+      let lastPost = 0;
+      ff.setProgress(({ progress }) => {
+        const now = Date.now();
+        if (progress >= 0 && progress <= 1 && now - lastPost > 150) { lastPost = now; postMessage({ type: 'progress', p: progress }); }
+      });
+      const ret = exec(['-hide_banner', '-loglevel', 'error', '-i', input, ...graph, '-an', '-sn', '-dn',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(o.crf), '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart', '-y', '/out.mp4']);
+      ff.setProgress(() => {});
+      if (ret !== 0) throw new Error('影片編碼失敗：' + lastError());
+      const data = FS.readFile('/out.mp4');
+      FS.unlink('/out.mp4');
+      return { data, width: W, height: H, duration: info.duration };
+    } finally {
+      try { FS.unmount('/in'); } catch (_) { /* 已卸載 */ }
+    }
+  }
+
+  self.onmessage = async e => {
+    const m = e.data;
+    if (m.type === 'init') {
+      try {
+        ff = await createFFmpegCore({ wasmBinary: m.wasm });
+        ff.setLogger(({ message }) => { logs.push(message); if (logs.length > 300) logs.shift(); });
+        const FS = ff.FS;
+        FS.mkdir('/in');
+        const dev = FS.makedev(64, 0);
+        FS.registerDevice(dev, {
+          open() {}, close() {}, read() { return 0; },
+          write(stream, buf, off, len) { if (sink) sink(buf, off, len); return len; },
+        });
+        FS.mkdev('/dev/gifsink', dev);
+        postMessage({ type: 'ready' });
+      } catch (err) {
+        postMessage({ type: 'error', message: '內建解碼器載入失敗：' + ((err && err.message) || err) });
+      }
+    } else if (m.type === 'run') {
+      try {
+        const r = run(m.file, m.opt);
+        postMessage({ type: 'done', ...r }, r.parts.map(p => p.buffer));
+      } catch (err) {
+        postMessage({ type: 'error', message: (err && err.message) || String(err) });
+      }
+    } else if (m.type === 'mp4') {
+      try {
+        const r = runMp4(m.file, m.opt);
+        postMessage({ type: 'done', ...r }, [r.data.buffer]);
+      } catch (err) {
+        postMessage({ type: 'error', message: (err && err.message) || String(err) });
+      }
+    }
+  };
+}
+
+// ============================================================
+// 頁面
+// ============================================================
+(() => {
+const C = gifCore();
+const { parseGif, gifDurationCs, gifFrames, firstFrameCoversCanvas, rewriteGif, PaletteBuilder, GifStreamEncoder, targetSize } = C;
+
+const $ = (s, el = document) => el.querySelector(s);
+const SUPPORTED = { gif: 'gif', mp4: 'video', m4v: 'video', mov: 'video', webm: 'video', webp: 'image', png: 'image', apng: 'image' };
+const KIND_LABEL = { gif: 'GIF', video: '影片', image: '動態圖' };
+const MAX_VIDEO_SEC = 300;
+
+const extOf = name => (name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
+const baseOf = name => name.replace(/\.[^.]+$/, '');
+
+// 不受背景分頁計時器節流影響的讓步，讓畫面在長時間運算中保持更新
+const yieldQueue = [];
+const yieldChannel = new MessageChannel();
+yieldChannel.port1.onmessage = () => { const r = yieldQueue.shift(); if (r) r(); };
+const tick = () => new Promise(r => { yieldQueue.push(r); yieldChannel.port2.postMessage(0); });
+let lastYield = 0;
+async function maybeYield() {
+  const now = performance.now();
+  if (now - lastYield > 30) { lastYield = now; await tick(); }
+}
+
+class Unsupported extends Error {}
+
+function make2d(W, H) {
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  return { c, ctx };
+}
+
+function makeScaler(sw, sh, dw, dh) {
+  if (sw === dw && sh === dh) return d => d;
+  const src = make2d(sw, sh), dst = make2d(dw, dh);
+  const img = new ImageData(sw, sh);
+  return d => {
+    img.data.set(d);
+    src.ctx.putImageData(img, 0, 0);
+    dst.ctx.clearRect(0, 0, dw, dh);
+    dst.ctx.drawImage(src.c, 0, 0, dw, dh);
+    return dst.ctx.getImageData(0, 0, dw, dh).data;
+  };
+}
+
+// ---------- 動態 WebP／APNG ----------
+async function encodeAnimatedImage(file, s, encOpt, fps, progress) {
+  if (typeof ImageDecoder === 'undefined') throw new Error('這個瀏覽器無法讀取動態 WebP／APNG，請改用 Chrome 或 Edge 開啟本工具。');
+  const type = extOf(file.name) === 'webp' ? 'image/webp' : 'image/png';
+  const dec = new ImageDecoder({ data: await file.arrayBuffer(), type });
+  try {
+    await dec.completed;
+    await dec.tracks.ready;
+    const n = dec.tracks.selectedTrack.frameCount;
+    if (n <= 1) throw Object.assign(new Error('這是靜態圖片（只有 1 格），已略過。'), { skip: true });
+    const first = await dec.decode({ frameIndex: 0 });
+    const { W, H } = targetSize(first.image.displayWidth, first.image.displayHeight, s.maxW);
+    first.image.close();
+    const { ctx } = make2d(W, H);
+    const frameAt = async i => {
+      const { image } = await dec.decode({ frameIndex: i });
+      const dur = image.duration || 100000;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(image, 0, 0, W, H);
+      image.close();
+      return { data: ctx.getImageData(0, 0, W, H).data, dur };
+    };
+    const builder = new PaletteBuilder(s.colors);
+    for (let i = 0; i < n; i++) {
+      builder.add((await frameAt(i)).data);
+      progress(0.4 * (i + 1) / n);
+      await maybeYield();
+    }
+    const enc = new GifStreamEncoder(W, H, builder.build(), { ...encOpt, fps });
+    let tUs = 0;
+    for (let i = 0; i < n; i++) {
+      const { data, dur } = await frameAt(i);
+      const cs = Math.round((tUs + dur) / 10000) - Math.round(tUs / 10000);
+      tUs += dur;
+      enc.push(data, cs);
+      progress(0.4 + 0.6 * (i + 1) / n);
+      await maybeYield();
+    }
+    return { ...enc.finish(), width: W, height: H, lossless: false };
+  } finally {
+    dec.close();
+  }
+}
+
+// ---------- 影片：瀏覽器解碼 ----------
+function seekTo(v, t) {
+  return new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); v.removeEventListener('seeked', onSeeked); resolve(ok); };
+    const onSeeked = () => done(true);
+    const timer = setTimeout(() => done(false), 5000);
+    v.addEventListener('seeked', onSeeked);
+    v.currentTime = t;
+  });
+}
+
+async function openVideo(file) {
+  const blob = extOf(file.name) === 'mov' ? new Blob([file], { type: 'video/mp4' }) : file;
+  const url = URL.createObjectURL(blob);
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  const close = () => { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); };
+  const ok = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), 15000);
+    v.addEventListener('loadeddata', () => { clearTimeout(timer); resolve(true); }, { once: true });
+    v.addEventListener('error', () => { clearTimeout(timer); resolve(false); }, { once: true });
+    v.src = url;
+  });
+  if (!ok || !isFinite(v.duration) || v.duration <= 0 || !v.videoWidth) { close(); throw new Unsupported(); }
+  return { v, close };
+}
+
+async function encodeBrowserVideo(file, s, encOpt, fps, progress) {
+  const { v, close } = await openVideo(file);
+  try {
+    const dur = v.duration;
+    if (dur > MAX_VIDEO_SEC) throw new Error(`影片長 ${dur.toFixed(1)} 秒，超過 ${MAX_VIDEO_SEC} 秒上限。GIF 會非常大，建議先剪短。`);
+    const { W, H } = targetSize(v.videoWidth, v.videoHeight, s.maxW);
+    const { ctx } = make2d(W, H);
+    const n = Math.max(1, Math.ceil(dur * fps - 1e-6));
+    let misses = 0;
+    const grab = async k => {
+      if (await seekTo(v, Math.min(k / fps + 0.001, Math.max(0, dur - 0.001)))) misses = 0;
+      else if (++misses >= 3) throw new Unsupported();
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(v, 0, 0, W, H);
+      return ctx.getImageData(0, 0, W, H).data;
+    };
+    // 第一階段：平均取樣最多 40 格決定色盤
+    const builder = new PaletteBuilder(s.colors);
+    const K = Math.min(n, 40);
+    for (let i = 0; i < K; i++) {
+      builder.add(await grab(Math.floor((i + 0.5) * n / K)));
+      progress(0.2 * (i + 1) / K);
+    }
+    // 第二階段：逐格寫出
+    const enc = new GifStreamEncoder(W, H, builder.build(), { ...encOpt, fps: 0 });
+    for (let k = 0; k < n; k++) {
+      enc.push(await grab(k), Math.round(100 * (k + 1) / fps) - Math.round(100 * k / fps));
+      progress(0.2 + 0.8 * (k + 1) / n);
+      await maybeYield();
+    }
+    return { ...enc.finish(), width: W, height: H, lossless: false };
+  } finally {
+    close();
+  }
+}
+
+// ---------- 影片：內建解碼器（ffmpeg.wasm） ----------
+async function loadCoreWasm() {
+  const s = atob($('#ffcore-wasm').textContent.trim());
+  const gz = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) gz[i] = s.charCodeAt(i);
+  return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+const FF = {
+  worker: null, ready: null, wasm: null, pending: null,
+  ensure(status) {
+    if (!this.ready) {
+      this.ready = (async () => {
+        status('正在載入內建解碼器（第一次約需 5～10 秒）…');
+        if (!this.wasm) this.wasm = await loadCoreWasm();
+        const src = $('#ffcore-js').textContent + '\n;\n(' + ffWorkerMain.toString() + ')((' + gifCore.toString() + ')());\n';
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        const w = new Worker(url);
+        URL.revokeObjectURL(url);
+        await new Promise((resolve, reject) => {
+          w.onmessage = e => (e.data.type === 'ready' ? resolve() : reject(new Error(e.data.message)));
+          w.onerror = e => { e.preventDefault(); reject(new Error('內建解碼器無法啟動：' + (e.message || ''))); };
+          w.postMessage({ type: 'init', wasm: this.wasm });
+        });
+        this.worker = w;
+        return w;
+      })();
+      this.ready.catch(() => this.reset());
+    }
+    return this.ready;
+  },
+  run(w, msg, progress, hooks) {
+    return new Promise((resolve, reject) => {
+      this.pending = reject;
+      w.onmessage = e => {
+        const m = e.data;
+        if (m.type === 'progress') progress(m.p);
+        else if (m.type === 'info') hooks.info(m);
+        else if (m.type === 'done') { this.pending = null; resolve(m); }
+        else if (m.type === 'error') { this.pending = null; this.reset(); reject(new Error(m.message)); }
+      };
+      w.onerror = e => {
+        e.preventDefault();
+        this.pending = null;
+        this.reset();
+        reject(new Error('內建解碼器發生錯誤，可能是記憶體不足。請調小「寬度上限」後再試。'));
+      };
+      w.postMessage(msg);
+    });
+  },
+  reset() {
+    if (this.worker) this.worker.terminate();
+    this.worker = null;
+    this.ready = null;
+  },
+  cancel() {
+    if (!this.pending) return;
+    const reject = this.pending;
+    this.pending = null;
+    this.reset();
+    reject(new Error('已取消'));
+  },
+};
+
+// ---------- HTML（影片）：編碼成 MP4 ----------
+const ISPRING_BG = '#ced1d3';
+const VIDEO_CRF = { high: 20, std: 23, small: 28 };
+
+// 取影片停住那一格（最後一格或第一格）的邊緣顏色
+async function videoEdgeColor(blob, atStart) {
+  const url = URL.createObjectURL(blob);
+  const v = document.createElement('video');
+  v.muted = true; v.preload = 'auto';
+  try {
+    const ok = await new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), 10000);
+      v.onloadeddata = () => { clearTimeout(timer); resolve(true); };
+      v.onerror = () => { clearTimeout(timer); resolve(false); };
+      v.src = url;
+    });
+    if (!ok || !v.videoWidth) return null;
+    await seekTo(v, atStart ? 0 : Math.max(0, v.duration - 0.05));
+    const { ctx } = make2d(v.videoWidth, v.videoHeight);
+    ctx.drawImage(v, 0, 0);
+    return C.edgeColorRGBA(ctx.getImageData(0, 0, v.videoWidth, v.videoHeight).data, v.videoWidth, v.videoHeight);
+  } catch (e) {
+    return null;
+  } finally {
+    v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+  }
+}
+
+async function convertToMp4(file, kind, s, progress, hooks) {
+  let worker;
+  try {
+    worker = await FF.ensure(hooks.status);
+  } catch (e) {
+    throw new Error('「HTML（影片）」需要內建影片引擎，但無法啟動：' + e.message);
+  }
+  hooks.status('');
+  let input = file, base = 0;
+  if (kind === 'image') {
+    // 內建引擎讀不了動態 WebP，先在瀏覽器裡轉成 GIF 再編碼
+    const r = await encodeAnimatedImage(file, { ...s, colors: 256 }, { loops: 1, endOnFirst: false, dither: false }, 0, p => progress(0.4 * p));
+    input = new File(r.parts, 'input.gif', { type: 'image/gif' });
+    base = 0.4;
+  }
+  const flattenBg = s.bg === 'custom' ? s.bgColor : s.bg === 'ispring' ? ISPRING_BG : '#ffffff';
+  const r = await FF.run(worker, {
+    type: 'mp4', file: input,
+    opt: { maxW: s.maxW, fps: s.fps === 'auto' ? 0 : +s.fps, crf: VIDEO_CRF[s.vq] || 23, bg: flattenBg,
+      flatten: kind !== 'video', maxSec: MAX_VIDEO_SEC, reportInfo: kind === 'video' },
+  }, p => progress(base + (1 - base) * p), hooks);
+  hooks.status('正在檢查轉換結果…');
+  const edgeColor = await videoEdgeColor(new Blob([r.data], { type: 'video/mp4' }), s.end === 'first' && s.loops !== 0);
+  hooks.status('');
+  return { parts: [r.data], media: 'mp4', width: r.width, height: r.height, frames: 0,
+    durationCs: Math.round(r.duration * 100), lossless: false, edgeColor };
+}
+
+// ---------- 轉換單一檔案；進度 0～1 ----------
+async function convertFile(file, kind, s, progress, hooks = {}) {
+  hooks = { status() {}, info() {}, ...hooks };
+  const endOnFirst = s.end === 'first' && s.loops !== 0;
+  const fpsImg = s.fps === 'auto' ? 0 : +s.fps;
+  const fpsVid = s.fps === 'auto' ? 15 : +s.fps;
+  const encOpt = { loops: s.loops, endOnFirst, dither: s.dither };
+
+  if (s.format === 'video') return convertToMp4(file, kind, s, progress, hooks);
+
+  if (kind === 'gif') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const g = parseGif(bytes);
+    if (!g.frames.length) throw new Error('GIF 裡沒有任何畫格。');
+    const resize = s.maxW > 0 && s.maxW < g.width;
+    if (!resize && !fpsImg && s.colors === 256 && (!endOnFirst || firstFrameCoversCanvas(bytes, g))) {
+      const out = rewriteGif(bytes, g, s.loops, endOnFirst);
+      let edgeColor = null;
+      try {
+        const last = endOnFirst ? 0 : g.frames.length - 1;
+        for (const f of gifFrames(bytes, g)) {
+          if (f.index === last) { edgeColor = C.edgeColorRGBA(f.rgba, g.width, g.height); break; }
+          await maybeYield();
+        }
+      } catch (e) { /* 取不到就用白色 */ }
+      progress(1);
+      return { parts: [out], width: g.width, height: g.height, frames: g.frames.length + (endOnFirst ? 1 : 0),
+        durationCs: gifDurationCs(g), lossless: true, edgeColor };
+    }
+    const { W, H } = targetSize(g.width, g.height, s.maxW);
+    const scale = makeScaler(g.width, g.height, W, H);
+    const n = g.frames.length;
+    const builder = new PaletteBuilder(s.colors);
+    for (const f of gifFrames(bytes, g)) {
+      builder.add(scale(f.rgba));
+      progress(0.3 * (f.index + 1) / n);
+      await maybeYield();
+    }
+    const enc = new GifStreamEncoder(W, H, builder.build(), { ...encOpt, fps: fpsImg });
+    for (const f of gifFrames(bytes, g)) {
+      enc.push(scale(f.rgba), f.delay);
+      progress(0.3 + 0.7 * (f.index + 1) / n);
+      await maybeYield();
+    }
+    return { ...enc.finish(), width: W, height: H, lossless: false };
+  }
+
+  if (kind === 'image') return encodeAnimatedImage(file, s, encOpt, fpsImg, progress);
+
+  // 影片一律用內建解碼器從頭解到尾（不用逐格跳轉，長影片也不會越來越慢）。
+  // 只有內建解碼器無法啟動時，才退回瀏覽器解碼。
+  let worker;
+  try {
+    worker = await FF.ensure(hooks.status);
+  } catch (e) {
+    console.error(e);
+    hooks.status('內建解碼器無法啟動，改用瀏覽器解碼…');
+    try {
+      return await encodeBrowserVideo(file, s, encOpt, fpsVid, progress);
+    } catch (err) {
+      if (err instanceof Unsupported) throw new Error('瀏覽器無法讀取這個影片編碼，內建解碼器也無法啟動：' + e.message);
+      throw err;
+    }
+  }
+  hooks.status('');
+  const r = await FF.run(worker, { type: 'run', file, opt: { maxW: s.maxW, fps: fpsVid, colors: s.colors, maxSec: MAX_VIDEO_SEC, ...encOpt } }, progress, hooks);
+  return { parts: r.parts, width: r.width, height: r.height, frames: r.frames, durationCs: r.durationCs,
+    lossless: false, edgeColor: r.edgeColor };
+}
+
+// ============================================================
+// ZIP（不壓縮，UTF-8 檔名）
+// ============================================================
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+// 分段讀取計算 CRC，不必把整個檔案載入記憶體
+async function crc32Blob(blob) {
+  let c = 0xFFFFFFFF;
+  const reader = blob.stream().getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    for (let i = 0; i < value.length; i++) c = CRC_TABLE[(c ^ value[i]) & 255] ^ (c >>> 8);
+  }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+// entries：[{ name, blob, crc }]；回傳的 ZIP Blob 直接引用各個 GIF，不另外複製
+function makeZip(entries) {
+  const { ByteWriter } = C;
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts = [];
+  const central = new ByteWriter();
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name);
+    const crc = e.dir ? 0 : e.crc, size = e.dir ? 0 : e.blob.size;
+    const h = new ByteWriter(30 + name.length);
+    h.u32(0x04034b50); h.u16(20); h.u16(0x0800); h.u16(0); h.u16(dosTime); h.u16(dosDate);
+    h.u32(crc); h.u32(size); h.u32(size); h.u16(name.length); h.u16(0); h.bytes(name);
+    const hb = h.result();
+    parts.push(hb);
+    if (!e.dir) parts.push(e.blob);
+    central.u32(0x02014b50); central.u16(20); central.u16(20); central.u16(0x0800); central.u16(0);
+    central.u16(dosTime); central.u16(dosDate); central.u32(crc); central.u32(size); central.u32(size);
+    central.u16(name.length); central.u16(0); central.u16(0); central.u16(0); central.u16(0); central.u32(e.dir ? 0x10 : 0);
+    central.u32(offset); central.bytes(name);
+    offset += hb.length + size;
+  }
+  if (offset > 0xFFFFFFFF) throw new Error('檔案總大小超過 4 GB，ZIP 無法打包。請改用「儲存到資料夾」。');
+  const cd = central.result();
+  const end = new ByteWriter(22);
+  end.u32(0x06054b50); end.u16(0); end.u16(0); end.u16(entries.length); end.u16(entries.length);
+  end.u32(cd.length); end.u32(offset); end.u16(0);
+  return new Blob([...parts, cd, end.result()], { type: 'application/zip' });
+}
+
+// ============================================================
+// 介面
+// ============================================================
+const els = {
+  list: $('#list'), drop: $('#drop'), fileInput: $('#file-input'), dirInput: $('#dir-input'),
+  convert: $('#convert'), saveDir: $('#save-dir'), zip: $('#zip'), clear: $('#clear'), summary: $('#summary'),
+  notice: $('#notice'), note: $('#mode-note'), tpl: $('#item-tpl'),
+};
+let items = [];
+let busy = false;
+let saving = false;
+// Edge／Chrome 可直接把檔案寫進使用者選的資料夾，不經過瀏覽器的下載功能
+const canPickDir = typeof window.showDirectoryPicker === 'function';
+const canPickFile = typeof window.showSaveFilePicker === 'function';
+// 在其他網頁的框架裡執行時（例如 Dropbox 網頁預覽），瀏覽器通常會擋下存檔與下載，而且不會顯示任何提示
+const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const FRAMED_HINT = '目前是在其他網頁的預覽畫面裡（例如 Dropbox 網頁預覽）使用本工具，瀏覽器擋下了存檔與下載。' +
+  '請把這個 HTML 檔下載到電腦，用 Edge 直接開啟（網址列為 file:/// 開頭）後再轉換。';
+let settingsVersion = 0;
+let idSeq = 0;
+
+const STATUS_LABEL = { queued: '等待中', working: '轉換中', done: '完成', stale: '需重新轉換', error: '失敗', skipped: '已略過' };
+const SETTINGS_KEY = 'gifLoopTool.settings.v1';
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  return (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + ' MB';
+}
+const fmtSec = cs => (cs % 100 === 0 ? cs / 100 : (cs / 100).toFixed(cs % 10 === 0 ? 1 : 2)) + ' 秒';
+const loopsText = n => (n === 1 ? '播 1 次' : n === 0 ? '無限循環' : `播 ${n} 次`);
+const loopSuffix = n => (n === 1 ? '_播一次' : n === 0 ? '_循環播放' : `_播${n}次`);
+
+function readSettings() {
+  return {
+    loops: +$('input[name=loops]:checked').value,
+    end: $('input[name=end]:checked').value,
+    maxW: +$('#maxw').value,
+    fps: $('#fps').value,
+    colors: +$('#colors').value,
+    dither: $('#dither').checked,
+    format: $('input[name=format]:checked').value,
+    bg: $('input[name=bg]:checked').value,
+    bgColor: $('#bg-color').value,
+    vq: $('#vq').value,
+    bgVer: 2,
+  };
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(readSettings())); } catch (e) { /* 無法儲存就略過 */ }
+}
+function loadSettings() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (e) { s = null; }
+  if (!s) return;
+  const setRadio = (name, v) => { const el = $(`input[name=${name}][value="${v}"]`); if (el) el.checked = true; };
+  const setSelect = (id, v) => { const el = $(id); if ([...el.options].some(o => o.value === String(v))) el.value = String(v); };
+  setRadio('loops', s.loops); setRadio('end', s.end);
+  setSelect('#maxw', s.maxW); setSelect('#fps', s.fps); setSelect('#colors', s.colors);
+  $('#dither').checked = !!s.dither;
+  setRadio('format', s.format);
+  setSelect('#vq', s.vq);
+  // 舊版存的背景色設定不沿用，改用新的預設（iSpring 灰）
+  if (s.bgVer === 2) {
+    setRadio('bg', s.bg);
+    if (/^#[0-9a-f]{6}$/i.test(s.bgColor || '')) $('#bg-color').value = s.bgColor;
+  }
+}
+
+function syncSettingsUI() {
+  const s = readSettings();
+  $('#end-field').querySelectorAll('input').forEach(i => { i.disabled = s.loops === 0; });
+  const video = s.format === 'video';
+  $('#bg-field').hidden = s.format === 'gif';
+  $('#colors-field').hidden = video;
+  $('#dither-field').hidden = video;
+  $('#vq-field').hidden = !video;
+  $('#fps-hint').textContent = video ? '自動：維持原本的幀率（最高 30 fps）' : '自動：GIF／WebP 維持原速，影片用 15 fps';
+  $('#format-hint').textContent = {
+    gif: '輸出只播一次的 GIF 檔',
+    html: '每個動畫一個資料夾：index.html + data/animation.gif，可放進課程網頁或 SCORM',
+    video: '每個動畫一個資料夾：index.html + data/animation.mp4，檔案比 GIF 小、畫質更好',
+  }[s.format];
+  $('#bg-hint').textContent = { ispring: 'iSpring 播放器的灰色 #ced1d3', auto: '取動畫停住那一格邊緣最多的顏色', custom: '使用右邊選的顏色' }[s.bg];
+  const lossless = s.maxW === 0 && s.fps === 'auto' && s.colors === 256;
+  let t = lossless
+    ? 'GIF 檔：只修改播放設定，畫質與檔案大小不變（無損）。影片與動態圖會重新編碼成 GIF。'
+    : 'GIF 檔：會依「寬度上限／幀率／色彩數」重新編碼。若只想改播放次數，請保持原始尺寸、自動幀率、256 色。';
+  if (s.loops !== 1) t += ' 注意：「2 次／3 次」在不同瀏覽器可能相差一次，只播 1 次最可靠。';
+  if (s.format === 'html') t += ' 輸出為 HTML 網頁資料夾：每次開啟都從頭播放，播完停住。';
+  if (video) {
+    t = '影片版：每個檔案轉成 H.264 MP4，放進 HTML 網頁資料夾。網頁靜音自動播放、' + loopsText(s.loops) +
+      (s.loops === 0 ? '' : '，播完停在' + (s.end === 'first' ? '第一格' : '最後一格')) + '；每次開啟都從頭播放。';
+  }
+  els.note.textContent = t;
+}
+
+// GIF 與 HTML（GIF）之間切換、改背景色只影響打包，不需要重新轉換；
+// 切換到或離開 HTML（影片）則要重新轉換
+const mediaOf = s => (s.format === 'video' ? 'mp4' : 'gif');
+let lastMedia = null;
+function onPackChange() {
+  const media = mediaOf(readSettings());
+  if (media !== lastMedia) {
+    lastMedia = media;
+    onSettingsChange();
+    items.forEach(renderItem);
+    return;
+  }
+  syncSettingsUI();
+  saveSettings();
+  items.forEach(renderItem);
+  updateToolbar();
+}
+
+function onSettingsChange() {
+  settingsVersion++;
+  syncSettingsUI();
+  saveSettings();
+  for (const it of items) if (it.status === 'done') { it.status = 'stale'; renderItem(it); }
+  updateToolbar();
+}
+
+function setNotice(text, kind = 'warn') {
+  els.notice.textContent = text || '';
+  els.notice.className = 'notice ' + kind;
+}
+
+function updateToolbar() {
+  const c = { queued: 0, working: 0, done: 0, stale: 0, error: 0, skipped: 0 };
+  for (const it of items) c[it.status]++;
+  if (!items.length) {
+    els.summary.textContent = '尚未加入檔案';
+  } else {
+    els.summary.textContent = [
+      `共 ${items.length} 個檔案`,
+      c.done && `完成 ${c.done}`,
+      (c.working + c.queued) && `處理中 ${c.working + c.queued}`,
+      c.stale && `需重新轉換 ${c.stale}`,
+      c.error && `失敗 ${c.error}`,
+      c.skipped && `略過 ${c.skipped}`,
+    ].filter(Boolean).join(' · ');
+  }
+  const redo = c.stale + c.error;
+  els.convert.textContent = redo ? `重新轉換（${redo}）` : '重新轉換';
+  els.convert.disabled = busy || redo === 0;
+  els.saveDir.hidden = !canPickDir;
+  els.saveDir.textContent = c.done ? `儲存到資料夾（${c.done}）` : '儲存到資料夾';
+  els.saveDir.disabled = saving || c.done === 0;
+  els.zip.textContent = c.done ? `下載 ZIP（${c.done}）` : '下載 ZIP';
+  els.zip.disabled = saving || c.done === 0;
+  els.clear.disabled = items.length === 0;
+}
+
+function setMediaAspect(item, w, h) {
+  if (!w || !h) return;
+  item.el.querySelectorAll('.media').forEach(m => { m.style.aspectRatio = `${w} / ${h}`; });
+}
+
+function createItemEl(item) {
+  const el = els.tpl.content.firstElementChild.cloneNode(true);
+  item.el = el;
+  $('.kind', el).textContent = KIND_LABEL[item.kind];
+  $('.name', el).textContent = item.file.name;
+  $('.name', el).title = item.file.name;
+  $('.remove', el).addEventListener('click', () => removeItem(item));
+  $('.replay', el).addEventListener('click', () => replay(item));
+  $('.dl', el).addEventListener('click', e => {
+    if (!item.out || item.status !== 'done') return;
+    if (canPickFile || isHtml(readSettings())) { e.preventDefault(); saveSingle(item); }
+    else downloadHint();
+  });
+  const srcMedia = $('.pane-src .media', el);
+  item.srcUrl = URL.createObjectURL(item.file);
+  if (item.kind === 'video') {
+    const v = document.createElement('video');
+    v.muted = true; v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+    v.src = item.srcUrl;
+    v.addEventListener('loadedmetadata', () => {
+      v.currentTime = Math.min(0.1, v.duration / 2);   // 顯示開頭畫面，而不是黑框
+      setMediaAspect(item, v.videoWidth, v.videoHeight);
+      if (v.videoWidth) {
+        $('.pane-src .meta', el).textContent = `${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)} 秒 · ${fmtSize(item.file.size)}`;
+      }
+    });
+    v.addEventListener('error', () => {
+      srcMedia.textContent = '';
+      const ph = document.createElement('span');
+      ph.className = 'placeholder';
+      ph.textContent = '瀏覽器無法預覽這個編碼\n（仍可正常轉換）';
+      ph.style.whiteSpace = 'pre-line';
+      srcMedia.append(ph);
+      $('.pane-src .meta', el).textContent = fmtSize(item.file.size);
+    });
+    srcMedia.append(v);
+  } else {
+    const img = document.createElement('img');
+    img.alt = '原始檔預覽';
+    img.src = item.srcUrl;
+    srcMedia.append(img);
+  }
+  els.list.append(el);
+  renderItem(item);
+}
+
+async function probe(item) {
+  const meta = $('.pane-src .meta', item.el);
+  try {
+    if (item.kind === 'gif') {
+      const g = parseGif(new Uint8Array(await item.file.arrayBuffer()));
+      const srcLoops = g.loopCount === null ? 1 : g.loopCount === 0 ? 0 : g.loopCount + 1;
+      setMediaAspect(item, g.width, g.height);
+      meta.textContent = `${g.width}×${g.height} · ${g.frames.length} 格 · ${fmtSec(gifDurationCs(g))} · 原本${loopsText(srcLoops)} · ${fmtSize(item.file.size)}`;
+    } else if (item.kind === 'image') {
+      if (typeof ImageDecoder === 'undefined') { meta.textContent = fmtSize(item.file.size); return; }
+      const type = extOf(item.file.name) === 'webp' ? 'image/webp' : 'image/png';
+      const dec = new ImageDecoder({ data: await item.file.arrayBuffer(), type });
+      try {
+        await dec.completed;
+        await dec.tracks.ready;
+        const tr = dec.tracks.selectedTrack;
+        const r = await dec.decode({ frameIndex: 0 });
+        const w = r.image.displayWidth, h = r.image.displayHeight;
+        r.image.close();
+        setMediaAspect(item, w, h);
+        const rep = tr.repetitionCount;
+        const srcLoops = rep === Infinity ? 0 : rep + 1;
+        meta.textContent = tr.frameCount > 1
+          ? `${w}×${h} · ${tr.frameCount} 格 · 原本${loopsText(srcLoops)} · ${fmtSize(item.file.size)}`
+          : `${w}×${h} · 靜態圖片 · ${fmtSize(item.file.size)}`;
+      } finally { dec.close(); }
+    }
+  } catch (e) {
+    meta.textContent = fmtSize(item.file.size);
+  }
+}
+
+function renderItem(item) {
+  const el = item.el;
+  if (!el) return;
+  el.className = 'item ' + item.status;
+  const badge = $('.badge', el);
+  badge.className = 'badge ' + item.status;
+  badge.textContent = item.status === 'working' ? `轉換中 ${Math.round(item.progress * 100)}%` : STATUS_LABEL[item.status];
+  $('.bar span', el).style.width = (item.status === 'working' ? item.progress * 100 : 0) + '%';
+  const msg = $('.msg', el);
+  msg.className = 'msg';
+  if (item.status === 'error') { msg.textContent = item.error; msg.classList.add('err'); }
+  else if (item.status === 'skipped') msg.textContent = item.error;
+  else if (item.status === 'stale') msg.textContent = '設定已變更，按上方「重新轉換」套用新設定。';
+  else if (item.status === 'working') msg.textContent = item.note || '';
+  else if (item.out && isHtml(readSettings())) msg.textContent = `輸出資料夾：${htmlFolderName(item)}（index.html + ${mediaPath(item)}）· 背景 ${htmlBg(item, readSettings())}`;
+  else if (item.out) msg.textContent = `輸出檔名：${item.out.name}`;
+  else msg.textContent = '';
+  const dl = $('.dl', el);
+  dl.textContent = isHtml(readSettings()) ? '下載 HTML' : '下載';
+  const ready = item.out && item.status === 'done';
+  dl.setAttribute('aria-disabled', ready ? 'false' : 'true');
+  if (ready) { dl.href = item.out.dlUrl; dl.download = item.out.name; }
+  else { dl.removeAttribute('href'); }
+  $('.replay', el).disabled = !item.out;
+}
+
+function renderOut(item) {
+  const o = item.out;
+  const media = $('.pane-out .media', item.el);
+  media.textContent = '';
+  const meta = $('.pane-out .meta', item.el);
+  if (o.media === 'mp4') {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+    v.src = o.viewUrl;
+    media.append(v);
+    meta.textContent = `${o.width}×${o.height} · ${fmtSec(o.durationCs)} · MP4 影片 · ${fmtSize(o.blob.size)}`;
+    return;
+  }
+  const img = document.createElement('img');
+  img.alt = '轉換後預覽';
+  img.src = o.viewUrl;
+  media.append(img);
+  meta.textContent = `${o.width}×${o.height} · ${o.frames} 格 · ${fmtSec(o.durationCs)} · ${loopsText(o.loops)} · ${fmtSize(o.blob.size)}`;
+  if (o.lossless) {
+    const s = document.createElement('span');
+    s.className = 'lossless';
+    s.textContent = ' · 無損';
+    meta.append(s);
+  }
+}
+
+function replay(item) {
+  if (!item.out) return;
+  if (item.out.media === 'mp4') {
+    const v = $('.pane-out video', item.el);
+    if (v) { v.currentTime = 0; v.play().catch(() => {}); }
+    return;
+  }
+  URL.revokeObjectURL(item.out.viewUrl);
+  item.out.viewUrl = URL.createObjectURL(item.out.blob);   // 新網址才會讓瀏覽器從頭播放
+  const img = $('.pane-out img', item.el);
+  if (img) img.src = item.out.viewUrl;
+}
+
+function releaseOut(item) {
+  if (!item.out) return;
+  URL.revokeObjectURL(item.out.viewUrl);
+  URL.revokeObjectURL(item.out.dlUrl);
+}
+
+function removeItem(item) {
+  if (item.status === 'working') FF.cancel();
+  item.removed = true;
+  releaseOut(item);
+  if (item.srcUrl) URL.revokeObjectURL(item.srcUrl);
+  item.el.remove();
+  items = items.filter(i => i !== item);
+  updateToolbar();
+}
+
+function addFiles(files) {
+  let added = 0, unsupported = 0;
+  for (const f of files) {
+    const kind = SUPPORTED[extOf(f.name)];
+    if (!kind) { unsupported++; continue; }
+    if (items.some(i => i.file.name === f.name && i.file.size === f.size && i.file.lastModified === f.lastModified)) continue;
+    const item = { id: ++idSeq, file: f, kind, status: 'queued', progress: 0, out: null };
+    items.push(item);
+    createItemEl(item);
+    probe(item);
+    added++;
+  }
+  setNotice(unsupported ? `略過 ${unsupported} 個不支援的檔案（只接受 GIF、MP4、MOV、WebM、WebP、PNG/APNG）。` : '');
+  updateToolbar();
+  if (added) runQueue();
+}
+
+async function runQueue() {
+  if (busy) return;
+  busy = true;
+  updateToolbar();
+  try {
+    let item;
+    while ((item = items.find(i => i.status === 'queued'))) {
+      const s = readSettings();
+      const ver = settingsVersion;
+      item.status = 'working';
+      item.progress = 0;
+      item.note = '';
+      renderItem(item);
+      updateToolbar();
+      let lastPaint = 0;
+      const hooks = {
+        status: text => { item.note = text; renderItem(item); },
+        info: m => {
+          if (!m.width) return;
+          setMediaAspect(item, m.width, m.height);
+          $('.pane-src .meta', item.el).textContent =
+            `${m.width}×${m.height} · ${m.duration.toFixed(1)} 秒 · ${m.codec.toUpperCase()} 編碼 · ${fmtSize(item.file.size)}`;
+        },
+      };
+      try {
+        const r = await convertFile(item.file, item.kind, s, p => {
+          item.progress = p;
+          const now = performance.now();
+          if (now - lastPaint > 80 || p >= 1) { lastPaint = now; renderItem(item); }
+        }, hooks);
+        if (item.removed) continue;
+        releaseOut(item);
+        const media = r.media || 'gif';
+        const blob = new Blob(r.parts, { type: media === 'mp4' ? 'video/mp4' : 'image/gif' });
+        item.out = {
+          blob, media, width: r.width, height: r.height, frames: r.frames, durationCs: r.durationCs, lossless: r.lossless,
+          decoder: r.decoder, loops: s.loops, end: s.end, name: baseOf(item.file.name) + loopSuffix(s.loops) + '.' + media,
+          edgeColor: r.edgeColor,
+          viewUrl: URL.createObjectURL(blob), dlUrl: URL.createObjectURL(blob),
+        };
+        item.status = ver === settingsVersion ? 'done' : 'stale';
+        renderOut(item);
+      } catch (e) {
+        if (item.removed) continue;
+        if (!(e && e.skip)) console.error(e);
+        item.status = e && e.skip ? 'skipped' : 'error';
+        item.error = (e && e.message) || String(e);
+      }
+      renderItem(item);
+      updateToolbar();
+      await tick();
+    }
+  } finally {
+    busy = false;
+    updateToolbar();
+  }
+}
+
+function stamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+function triggerDownload(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+const DOWNLOAD_HINT = '若沒有出現下載，請按 Ctrl+J 開啟下載清單，查看是否被瀏覽器擋下；也可以在預覽圖上按右鍵「另存圖片」。';
+// 改用一般下載時的提示；在預覽框架裡則直接說明下載被擋的原因
+const downloadHint = () => (framed ? setNotice(FRAMED_HINT, 'err') : setNotice(DOWNLOAD_HINT));
+const GIF_TYPES = [{ description: 'GIF 動畫', accept: { 'image/gif': ['.gif'] } }];
+const ZIP_TYPES = [{ description: 'ZIP 壓縮檔', accept: { 'application/zip': ['.zip'] } }];
+
+// ---------- HTML 網頁格式 ----------
+const HTML_GIF_PATH = 'data/animation.gif';
+const escHtml = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const htmlFolderName = item => baseOf(item.file.name) + loopSuffix(item.out.loops) + '_html';
+const htmlBg = (item, s) => (s.bg === 'custom' ? s.bgColor : s.bg === 'ispring' ? ISPRING_BG : item.out.edgeColor || '#ffffff');
+const HTML_MP4_PATH = 'data/animation.mp4';
+const mediaPath = item => (item.out.media === 'mp4' ? HTML_MP4_PATH : HTML_GIF_PATH);
+const isHtml = s => s.format !== 'gif';
+
+function htmlPage(item, s) {
+  return `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(baseOf(item.file.name))}</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: ${htmlBg(item, s)}; }
+#anim { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+#loading { position: fixed; top: 50%; left: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; box-sizing: border-box;
+  border: 3px solid rgba(128, 128, 128, .25); border-top-color: rgba(128, 128, 128, .8); border-radius: 50%;
+  animation: spin 1s linear infinite; display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<img id="anim" alt="">
+<div id="loading"></div>
+<script>
+// 每次開啟這一頁都從第一格開始播（${loopsText(item.out.loops)}），播完停住。
+(function () {
+  var SRC = '${HTML_GIF_PATH}';
+  var img = document.getElementById('anim');
+  var loading = document.getElementById('loading');
+  var spin = setTimeout(function () { loading.style.display = 'block'; }, 300);
+  var lastUrl = null;
+  function show(url) {
+    img.onload = img.onerror = function () { clearTimeout(spin); loading.style.display = 'none'; };
+    img.src = url;
+  }
+  function play() {
+    // 先完整下載再顯示，並使用新的網址，瀏覽器才會從第一格開始播
+    if (window.fetch && window.URL && location.protocol !== 'file:') {
+      fetch(SRC).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+        .then(function (b) {
+          if (lastUrl) URL.revokeObjectURL(lastUrl);
+          lastUrl = URL.createObjectURL(b);
+          show(lastUrl);
+        })
+        .catch(function () { show(SRC + '?t=' + Date.now()); });
+    } else {
+      show(SRC + '?t=' + Date.now());
+    }
+  }
+  play();
+  // 從瀏覽器的「上一頁」快取回到這一頁時，也重新播放
+  window.addEventListener('pageshow', function (e) { if (e.persisted) play(); });
+})();
+<\/script>
+</body>
+</html>
+`;
+}
+
+function videoPage(item, s) {
+  const o = item.out;
+  const endOnFirst = o.end === 'first' && o.loops !== 0;
+  return `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(baseOf(item.file.name))}</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: ${htmlBg(item, s)}; }
+#anim { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: transparent; }
+#loading { position: fixed; top: 50%; left: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; box-sizing: border-box;
+  border: 3px solid rgba(128, 128, 128, .25); border-top-color: rgba(128, 128, 128, .8); border-radius: 50%;
+  animation: spin 1s linear infinite; display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#play { position: fixed; top: 50%; left: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); cursor: pointer; display: none; }
+#play::after { content: ''; position: absolute; left: 29px; top: 22px; border-style: solid;
+  border-width: 14px 0 14px 22px; border-color: transparent transparent transparent #fff; }
+</style>
+</head>
+<body>
+<video id="anim" muted playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
+<div id="loading"></div>
+<button id="play" type="button" aria-label="播放"></button>
+<script>
+// 每次開啟這一頁都從頭播放（${loopsText(o.loops)}）${o.loops === 0 ? '' : '，播完停在' + (endOnFirst ? '第一格' : '最後一格')}。
+(function () {
+  var SRC = '${HTML_MP4_PATH}';
+  var LOOPS = ${o.loops};            // 播放次數，0 = 無限循環
+  var END_ON_FIRST = ${endOnFirst};  // 播完後回到第一格
+  var v = document.getElementById('anim');
+  var loading = document.getElementById('loading');
+  var btn = document.getElementById('play');
+  var plays = 0, started = false, lastUrl = null;
+  v.muted = true;
+  var spin = setTimeout(function () { loading.style.display = 'block'; }, 300);
+  function start() {
+    plays = 0;
+    btn.style.display = 'none';
+    try { v.currentTime = 0; } catch (e) { /* 尚未載入 */ }
+    var p = v.play();
+    // 瀏覽器不允許自動播放時，改顯示播放鈕
+    if (p && p.catch) p.catch(function () { btn.style.display = 'block'; });
+  }
+  v.addEventListener('ended', function () {
+    plays++;
+    if (LOOPS === 0 || plays < LOOPS) { v.currentTime = 0; v.play(); }
+    else if (END_ON_FIRST) { v.currentTime = 0; }
+  });
+  function onReady() {
+    if (started) return;
+    started = true;
+    clearTimeout(spin);
+    loading.style.display = 'none';
+    start();
+  }
+  v.addEventListener('canplaythrough', onReady);
+  v.addEventListener('error', function () { clearTimeout(spin); loading.style.display = 'none'; });
+  btn.addEventListener('click', start);
+  function load(url) { started = false; v.src = url; v.load(); }
+  // 先完整下載再播放，避免邊下載邊卡頓
+  if (window.fetch && window.URL && location.protocol !== 'file:') {
+    fetch(SRC).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(function (b) { lastUrl = URL.createObjectURL(b); load(lastUrl); })
+      .catch(function () { load(SRC); });
+  } else {
+    load(SRC);
+  }
+  // 從瀏覽器的「上一頁」快取回到這一頁時，也重新播放
+  window.addEventListener('pageshow', function (e) { if (e.persisted && started) start(); });
+})();
+<\/script>
+</body>
+</html>
+`;
+}
+
+function htmlFiles(item, s) {
+  const video = item.out.media === 'mp4';
+  return [
+    { path: 'index.html', blob: new Blob([video ? videoPage(item, s) : htmlPage(item, s)], { type: 'text/html' }) },
+    { path: mediaPath(item), blob: item.out.blob },
+  ];
+}
+
+const outName = (item, s) => (isHtml(s) ? htmlFolderName(item) : item.out.name);
+
+function doneItems() {
+  return items.filter(i => i.status === 'done' && i.out);
+}
+
+// 檔名或資料夾名稱重複時加上 (2)、(3)…
+const withCounter = (name, n) => (/\.(gif|mp4)$/i.test(name) ? name.replace(/\.(gif|mp4)$/i, `(${n}).$1`) : `${name}(${n})`);
+function uniqueNames(names) {
+  const used = new Set();
+  return names.map(name => {
+    let cand = name, n = 2;
+    while (used.has(cand.toLowerCase())) cand = withCounter(name, n++);
+    used.add(cand.toLowerCase());
+    return cand;
+  });
+}
+
+async function writeBlob(fileHandle, blob) {
+  const w = await fileHandle.createWritable();
+  try {
+    await w.write(blob);
+    await w.close();
+  } catch (e) {
+    try { await w.abort(); } catch (_) { /* 已關閉 */ }
+    throw e;
+  }
+}
+
+// 同名的檔案或資料夾都算已存在
+async function entryExists(dir, name) {
+  try { await dir.getFileHandle(name); return true; }
+  catch (e) { return e.name !== 'NotFoundError'; }
+}
+
+async function writeHtmlFolder(parent, name, item, s) {
+  const folder = await parent.getDirectoryHandle(name, { create: true });
+  for (const { path, blob } of htmlFiles(item, s)) {
+    const segs = path.split('/');
+    let d = folder;
+    for (const seg of segs.slice(0, -1)) d = await d.getDirectoryHandle(seg, { create: true });
+    await writeBlob(await d.getFileHandle(segs[segs.length - 1], { create: true }), blob);
+  }
+}
+
+async function zipEntries(list, s) {
+  const names = uniqueNames(list.map(i => outName(i, s)));
+  const entries = [];
+  for (let i = 0; i < list.length; i++) {
+    setNotice(`正在打包 ZIP（${i + 1}／${list.length}）…`, 'ok');
+    if (isHtml(s)) {
+      const f = names[i];
+      entries.push({ name: `${f}/`, dir: true }, { name: `${f}/data/`, dir: true });
+      for (const { path, blob } of htmlFiles(list[i], s)) entries.push({ name: `${f}/${path}`, blob, crc: await crc32Blob(blob) });
+    } else {
+      entries.push({ name: names[i], blob: list[i].out.blob, crc: await crc32Blob(list[i].out.blob) });
+    }
+  }
+  return entries;
+}
+
+async function withSaving(fn) {
+  saving = true;
+  updateToolbar();
+  try { await fn(); }
+  finally { saving = false; updateToolbar(); }
+}
+
+async function saveToFolder() {
+  const done = doneItems();
+  if (!done.length) return;
+  const s = readSettings();
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ id: 'gif-out', mode: 'readwrite' });
+  } catch (e) {
+    if (e.name !== 'AbortError') {
+      setNotice(framed ? FRAMED_HINT : '無法使用這個資料夾：' + e.message + '　請改選其他資料夾，或改用「下載 ZIP」。', 'err');
+    }
+    return;
+  }
+  await withSaving(async () => {
+    const names = uniqueNames(done.map(i => outName(i, s)));
+    const failed = [];
+    let ok = 0;
+    for (let i = 0; i < done.length; i++) {
+      // 已有同名的檔案或資料夾就加上 (2)…，不覆蓋原有內容
+      let name = names[i], n = 2;
+      while (await entryExists(dir, name)) name = withCounter(names[i], n++);
+      setNotice(`正在存入「${dir.name}」：${name}（${i + 1}／${done.length}）…`, 'ok');
+      try {
+        if (isHtml(s)) await writeHtmlFolder(dir, name, done[i], s);
+        else await writeBlob(await dir.getFileHandle(name, { create: true }), done[i].out.blob);
+        ok++;
+      } catch (e) {
+        console.error(e);
+        failed.push(`${name}（${e.message}）`);
+      }
+    }
+    const unit = isHtml(s) ? '個 HTML 資料夾' : '個檔案';
+    if (failed.length) setNotice(`已存入 ${ok} ${unit}，${failed.length} 個失敗：${failed.join('、')}`, 'err');
+    else setNotice(`已存入「${dir.name}」資料夾，共 ${ok} ${unit}。`, 'ok');
+  });
+}
+
+// 存成單一檔案：先問存檔位置；存檔對話框被停用（例如公司政策）時改用一般下載
+async function saveBlobAs(suggestedName, types, makeBlob) {
+  let fh = null;
+  if (canPickFile) {
+    try {
+      fh = await window.showSaveFilePicker({ id: 'gif-out', suggestedName, types });
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      fh = null;
+    }
+  }
+  await withSaving(async () => {
+    try {
+      const blob = await makeBlob();
+      if (fh) {
+        setNotice(`正在儲存 ${fh.name}…`, 'ok');
+        await writeBlob(fh, blob);
+        setNotice(`已儲存 ${fh.name}（${fmtSize(blob.size)}）。`, 'ok');
+      } else {
+        triggerDownload(blob, suggestedName);
+        downloadHint();
+      }
+    } catch (e) {
+      console.error(e);
+      setNotice('儲存失敗：' + e.message, 'err');
+    }
+  });
+}
+
+function saveSingle(item) {
+  const s = readSettings();
+  if (isHtml(s)) {
+    return saveBlobAs(`${htmlFolderName(item)}.zip`, ZIP_TYPES, async () => makeZip(await zipEntries([item], s)));
+  }
+  return saveBlobAs(item.out.name, GIF_TYPES, async () => item.out.blob);
+}
+
+function downloadZip() {
+  const done = doneItems();
+  if (!done.length) return;
+  const s = readSettings();
+  const zipName = `${isHtml(s) ? 'HTML' : 'GIF'}轉換結果_${stamp()}.zip`;
+  return saveBlobAs(zipName, ZIP_TYPES, async () => makeZip(await zipEntries(done, s)));
+}
+
+// 拖放：支援整個資料夾
+async function filesFromDrop(dt) {
+  const entries = [...(dt.items || [])].map(i => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  const walk = async entry => {
+    if (entry.isFile) {
+      out.push(await new Promise((res, rej) => entry.file(res, rej)));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      let batch;
+      do {
+        batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        for (const e of batch) await walk(e);
+      } while (batch.length);
+    }
+  };
+  for (const e of entries) await walk(e);
+  return out;
+}
+
+function bindEvents() {
+  $('#pick-files').addEventListener('click', () => els.fileInput.click());
+  $('#pick-dir').addEventListener('click', () => els.dirInput.click());
+  for (const input of [els.fileInput, els.dirInput]) {
+    input.addEventListener('change', () => { addFiles([...input.files]); input.value = ''; });
+  }
+  let depth = 0;
+  window.addEventListener('dragenter', e => { e.preventDefault(); depth++; els.drop.classList.add('over'); });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) els.drop.classList.remove('over'); });
+  window.addEventListener('dragover', e => { e.preventDefault(); });
+  window.addEventListener('drop', async e => {
+    e.preventDefault();
+    depth = 0;
+    els.drop.classList.remove('over');
+    try { addFiles(await filesFromDrop(e.dataTransfer)); }
+    catch (err) { setNotice('讀取拖入的檔案時發生錯誤：' + err.message); }
+  });
+  $('#settings').querySelectorAll('input, select').forEach(el =>
+    el.addEventListener('change', el.hasAttribute('data-pack') ? onPackChange : onSettingsChange));
+  $('#bg-color').addEventListener('input', () => { $('input[name=bg][value=custom]').checked = true; });
+  els.convert.addEventListener('click', () => {
+    for (const it of items) if (it.status === 'stale' || it.status === 'error') { it.status = 'queued'; renderItem(it); }
+    runQueue();
+  });
+  els.saveDir.addEventListener('click', saveToFolder);
+  els.zip.addEventListener('click', downloadZip);
+  els.clear.addEventListener('click', () => { for (const it of items.slice()) removeItem(it); setNotice(''); });
+}
+
+if (framed) $('#frame-warn').hidden = false;
+loadSettings();
+lastMedia = mediaOf(readSettings());
+syncSettingsUI();
+bindEvents();
+updateToolbar();
+
+// 供自動化測試使用
+window.GifTool = { ...C, convertFile, makeZip, results: () => doneItems().map(i => ({ name: i.out.name, blob: i.out.blob, media: i.out.media, edgeColor: i.out.edgeColor, folder: htmlFolderName(i) })) };
+})();
+</script>
+</body>
+</html>
